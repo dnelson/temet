@@ -690,10 +690,11 @@ def gridOutputProcess(sP, grid, partType, partField, boxSizeImg, nPixels, projTy
         config["ctName"] = "blgrrd_black0"
         logMin = False
 
-    if "stellarBand" in partField:
+    if "stellarBand" in partField and "stellarBandObsFrame" not in partField:
         # convert linear luminosities back to magnitudes
         ww = np.where(grid == 0.0)
         w2 = np.where(grid > 0.0)
+
         grid[w2] = sP.units.lumToAbsMag(grid[w2])
         grid[ww] = 99.0
 
