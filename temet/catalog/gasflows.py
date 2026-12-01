@@ -315,7 +315,7 @@ def instantaneousMassFluxes(
         stars = sP.snapshotSubset(partType="stars", fields=fieldsLoad, sq=False, indRange=indRange["stars"])
     else:
         # particles is wind, now load gas
-        stars = particles
+        stars = dict(particles)    #Copy, otherwise the next line undoes the zeroing of real stars
         stars["Masses"] = sP.snapshotSubset(partType="stars", fields="mass", sq=True, indRange=indRange["stars"])
         stars["GFM_StellarFormationTime"] = sP.snapshotSubset(
             partType="stars", fields="sftime", sq=True, indRange=indRange["stars"]
