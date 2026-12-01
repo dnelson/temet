@@ -710,7 +710,7 @@ def subhaloRadialReduction(
 
     if "count" not in particles:
         key = list(particles.keys())[0]
-        particles["count"] = particles[key].shape[0]
+        particles["count"] = particles[key].shape[0] if particles[key].size > 1 else 1
 
     # allocate, NaN indicates not computed except for mass where 0 will do
     dtype = particles[ptProperty].dtype if ptProperty in particles.keys() else "float32"  # for custom
@@ -726,6 +726,23 @@ def subhaloRadialReduction(
 
     if op not in ["sum"]:
         r.fill(np.nan)  # set NaN value for subhalos with e.g. no particles for op=mean
+
+    attrs = {
+        "Description": desc.encode("ascii"),
+        "Selection": select.encode("ascii"),
+        "ptType": ptType.encode("ascii"),
+        "ptProperty": ptProperty.encode("ascii"),
+        "rad": str(rad).encode("ascii"),
+        "weighting": str(weighting).encode("ascii"),
+        "subhaloIDs": subhaloIDsTodo,
+    }
+
+    if "grid2d" in op:
+        for key in ["isophot_levels", "axes", "gridExtentKpc", "pxScaleKpc", "smoothFWHM", "nPixels"]:
+            attrs[key] = opts[key]
+
+    if particles["count"] == 1:
+        return r, attrs
 
     # load weights
     if weighting is None:
@@ -918,20 +935,6 @@ def subhaloRadialReduction(
                     r[i, j] = np.sqrt(
                         np.average((loc_val - np.average(loc_val, weights=loc_wt)) ** 2.0, weights=loc_wt)
                     )
-
-    attrs = {
-        "Description": desc.encode("ascii"),
-        "Selection": select.encode("ascii"),
-        "ptType": ptType.encode("ascii"),
-        "ptProperty": ptProperty.encode("ascii"),
-        "rad": str(rad).encode("ascii"),
-        "weighting": str(weighting).encode("ascii"),
-        "subhaloIDs": subhaloIDsTodo,
-    }
-
-    if "grid2d" in op:
-        for key in ["isophot_levels", "axes", "gridExtentKpc", "pxScaleKpc", "smoothFWHM", "nPixels"]:
-            attrs[key] = opts[key]
 
     return r, attrs
 

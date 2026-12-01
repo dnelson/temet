@@ -472,10 +472,6 @@ def quantMPB(sim, subhaloInd, quants, treeName=None, add_ghosts=False, z_vals=No
             vals2 = mpb["SubhaloMassInRadType"][:, sim.ptNum("stars")]
             vals = vals1 / (vals1 + vals2)
 
-        if prop in ["mass_smbh"]:
-            vals = mpb["SubhaloBHMass"]
-            vals = sim.units.codeMassToMsun(vals)
-
         if prop in ["sfr2"]:
             vals = mpb["SubhaloSFRinRad"]
 

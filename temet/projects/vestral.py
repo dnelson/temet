@@ -56,7 +56,7 @@ def _get_existing_sims(variants, res, hInds, redshift, all=False, single=False):
                     if np.abs(sim.redshift - redshift) < 0.3 or all:
                         if single:
                             # if multiple resolutions exist, only keep the highest (but require that it is done)
-                            higher_res_is_done = np.abs(sim.redshift - redshift) < 0.1
+                            higher_res_is_done = np.abs(sim.redshift - redshift) < 0.15
 
                             if sim.res > found_maxres and (higher_res_is_done or found_maxres == 0):
                                 if len(sims) > 0 and sims[-1].hInd == hInd and sims[-1].variant == variant:
@@ -78,7 +78,7 @@ def _get_existing_sims(variants, res, hInds, redshift, all=False, single=False):
     return sims
 
 
-def _zoomSubhaloIDsToPlot(sim, min_mhalo=7.5, verbose=False):
+def _zoomSubhaloIDsToPlot(sim, min_mhalo=7.5, contam_frac_thresh=1e-3, min_mstar=0.0, verbose=False):
     """Define a common rule for which subhalo(s) to plot for a given zoom run."""
     subhaloIDs = [sim.zoomSubhaloID]
 
@@ -90,25 +90,26 @@ def _zoomSubhaloIDsToPlot(sim, min_mhalo=7.5, verbose=False):
     mhalo = sim.subhalos("mhalo_log")
     grnr = sim.subhalos("SubhaloGrNr")
 
-    w = np.where((contam_frac < 1e-3) & (cen_flag == 1) & (mstar > 0) & (mhalo > min_mhalo))[0]
+    w = np.where((contam_frac <= contam_frac_thresh) & (cen_flag == 1) & (mstar > min_mstar) & (mhalo > min_mhalo))[0]
 
     subhaloIDs = w
 
     print(f"[{sim}] Showing {len(subhaloIDs)} subhalos.")
 
-    for subid in subhaloIDs:
-        # lowres_dist = sim.snapshotSubset('dmlowres', 'rad_kpc', subhaloID=subid)
-        info_str = f" h[{grnr[subid]}] sub[{subid:4d}] "
-        info_str += f"mhalo = {mhalo[subid]:.2f} "
-        info_str += f"mstar = {mstar[subid]:.2f} "
-        info_str += f"contam_frac = {contam_frac[subid]:.3g}"
-        print(info_str)
+    if verbose:
+        for subid in subhaloIDs:
+            # lowres_dist = sim.snapshotSubset('dmlowres', 'rad_kpc', subhaloID=subid)
+            info_str = f" h[{grnr[subid]}] sub[{subid:4d}] "
+            info_str += f"mhalo = {mhalo[subid]:.2f} "
+            info_str += f"mstar = {mstar[subid]:.2f} "
+            info_str += f"contam_frac = {contam_frac[subid]:.3g}"
+            print(info_str)
 
     # go through first 10 halos also, just for information purposes
-    firstsub = sim.halos("GroupFirstSub")
-    num_lowres = sim.halos("GroupLenType")[:, sim.ptNum("dmlowres")]
-
     if verbose:
+        firstsub = sim.halos("GroupFirstSub")
+        num_lowres = sim.halos("GroupLenType")[:, sim.ptNum("dmlowres")]
+
         print("first ten halos:")
         for i in range(10):
             subid = firstsub[i]
@@ -122,7 +123,7 @@ def _zoomSubhaloIDsToPlot(sim, min_mhalo=7.5, verbose=False):
     return subhaloIDs
 
 
-def smhm_relation(sims):
+def smhm_relation(sims, sizefac=1.0):
     """Stellar mass vs halo mass including empirical constraints."""
     from temet.load.data import behrooziUM  # xu26,  paquereau25
 
@@ -144,6 +145,19 @@ def smhm_relation(sims):
         # Xu+26 (DESI PAC z=0, with large upturn of low-mass SMF)
         # x26 = xu26()
         # ax.plot(x26["haloMass"], x26["stellarMass"], "-", color="#000", alpha=0.8, label=x26["label"])
+
+        # constant SFE lines i.e. fractions of f_b * M_halo
+        eps_star = [1.0, 0.1, 0.01, 0.001]
+        opts = {"fontsize": 11, "color": "#444", "alpha": 1.0, "ha": "right", "va": "bottom", "rotation": 24.0}
+
+        for i, eps in enumerate(eps_star):
+            yy = np.log10(eps * sims[0].units.f_b * 10.0 ** np.array(xlim))
+            label = r"$\epsilon_\star = %s$" % eps
+            x_label = xlim[1] - (xlim[1] - xlim[0]) * [0.45, 0.8, 0.93, 0.45][i]
+            y_label = np.interp(x_label, xlim, yy) - 0.3 - 0.03 * i
+
+            ax.plot(xlim, yy, ":", color=opts["color"], lw=1, alpha=1.0)
+            ax.text(x_label, y_label, label, **opts)
 
         # JADES (Wu+26) dynamical pairs, z~7
         label = r"Wu+26 JADES (z$\simeq$6-7)"
@@ -173,6 +187,10 @@ def smhm_relation(sims):
         # p25 = paquereau25(redshift=5.5, mstar="Mth")
 
         # ax.plot(p25["mhalo"], p25["mstar"], ":", color="#000", alpha=0.8, label=p25["label"])
+
+        # skip rest for z=10
+        if sims[0].redshift >= 9.5:
+            return
 
         # THESAN-ZOOM (Kannan+25) - Figure 3 (z=5, is closer to z=5.5 in z=7 in tage) (individual target galaxies)
         k25_mhalo = [7.49, 7.46, 7.45, 7.98, 8.09, 8.13, 8.57, 8.64, 8.99, 9.04, 9.06, 9.28, 9.29, 9.41, 9.32, 9.41,
@@ -238,19 +256,6 @@ def smhm_relation(sims):
 
         # todo: flares? (cannot find the paper)
 
-        # constant SFE lines i.e. fractions of f_b * M_halo
-        eps_star = [1.0, 0.1, 0.01, 0.001]
-        opts = {"fontsize": 11, "color": "#444", "alpha": 1.0, "ha": "right", "va": "bottom", "rotation": 24.0}
-
-        for i, eps in enumerate(eps_star):
-            yy = np.log10(eps * sims[0].units.f_b * 10.0 ** np.array(xlim))
-            label = r"$\epsilon_\star = %s$" % eps
-            x_label = xlim[1] - (xlim[1] - xlim[0]) * [0.45, 0.8, 0.93, 0.45][i]
-            y_label = np.interp(x_label, xlim, yy) - 0.3 - 0.03 * i
-
-            ax.plot(xlim, yy, ":", color=opts["color"], lw=1, alpha=1.0)
-            ax.text(x_label, y_label, label, **opts)
-
     subhalos_evo.scatter2d(
         sims,
         xQuant=xQuant,
@@ -258,20 +263,22 @@ def smhm_relation(sims):
         xlim=xlim,
         ylim=ylim,
         parents=False,
+        sizefac=sizefac,
         legend="simple",
         legend_fill=False,
+        legend_locs=["lower right", "upper left"] if sizefac < 1.0 else ["upper left", "lower right"],
         f_pre=_draw_data,
         f_selection=_zoomSubhaloIDsToPlot,
     )
 
 
-def sfr_vs_mstar(sims: list[simParams], yQuant: str) -> None:
+def sfr_vs_mstar(sims: list[simParams], yQuant: str, sizefac=1.0) -> None:
     """Relation between SFR and Mstar including observational data."""
     from temet.load.data import asada26, chemerynska24, curti23, nakajima23
 
     xQuant = "mstar2_log"
-    ylim = [-3.5, 1.5]  # log sfr
-    xlim = [4.5, 9.0]  # log mstar
+    ylim = [-3.5, 1.5] if sims[0].redshift < 9.0 else [-4.5, 1.5]  # log sfr
+    xlim = [4.5, 9.0] if sims[0].redshift < 9.0 else [4.0, 9.0]  # log mstar
 
     def _draw_data(ax, sims):
         xlim = ax.get_xlim()
@@ -380,6 +387,7 @@ def sfr_vs_mstar(sims: list[simParams], yQuant: str) -> None:
         xlim=xlim,
         ylim=ylim,
         parents=False,
+        sizefac=sizefac,
         tracks=True,
         legend="simple",
         f_pre=_draw_data,
@@ -395,6 +403,9 @@ def sfr_10_100_ratio(sims):
     yQuant = "sfr_10_100_ratio"
 
     def _draw_data(ax, sims, **kwargs):
+        # line at unity
+        ax.plot(ax.get_xlim(), [0, 0], ":", color="#666")
+
         # Navarro-Carrera+26 (Figure 8, right panel, median line) z=4-6
         nc26_mstar = [6.3, 7.7, 8.4]  # log Msun
         nc26_ratio = [0.2, 0.05, 0.0]  # log SFR_Ha / SFR_UV
@@ -594,8 +605,8 @@ def mbh_vs_mstar(sims: list[simParams]) -> None:
             arrowprops={"facecolor": "#555", "edgecolor": "#555", "arrowstyle": "simple", "alpha": 0.8},
         )
 
-        # Geris+25 (5<z<7) points (Table 4)
-        g25_label = "Geris+25"
+        # Geris+26 (5<z<7) points (Table 4)
+        g25_label = "Geris+26"
         g25_mbh = [6.35, 6.30]
         g25_mbh_err = [0.37, 0.37]
         g25_mstar = [8.9, 8.01]
@@ -657,6 +668,19 @@ def mbh_vs_mstar(sims: list[simParams]) -> None:
                     ms_loc = (sim.res - 10) * 2.5 + 1  # similar scaling as in scatter2d()
                     ax.plot(mstar, Mbh, color=colors[i], marker=markers[j + 1], ms=ms_loc, mew=2, mfc="None")
 
+    def _enforce_seedmass(ax):
+        # bring any points below the seed mass up (unimportant noise in MASSIVE_SEEDS without further growth)
+        # (modification of PathCollection like this doesn't work)
+        from matplotlib import collections
+
+        for collection in ax.collections:
+            if not isinstance(collection, collections.PathCollection):
+                continue
+            xy = np.array(collection.get_offsets()).copy()
+            ww = np.where(xy[:, 1] < 3.0)
+            xy[ww, 1] = 3.0
+            collection.set_offsets(xy)
+
     subhalos_evo.scatter2d(
         sims,
         xQuant=xQuant,
@@ -669,113 +693,115 @@ def mbh_vs_mstar(sims: list[simParams]) -> None:
         legend_ncols=[1, 1],
         f_pre=_draw_data,
         f_post=_add_kjaco_models,
+        # f_post=lambda ax, sims, **kwargs: (_add_kjaco_models(ax, sims, **kwargs), _enforce_seedmass(ax)),
         f_selection=_zoomSubhaloIDsToPlot,
         sizefac=0.8,
     )
 
 
-def sizes_vs_mstar(sims):
+def sizes_vs_mstar(sims, sizefac=1.0):
     """Diagnostic plot of galaxy stellar size (half mass radius for now) versus stellar mass."""
     xQuant = "mstar2_log"
     yQuant = "rhalf_stars"
-    ylim = [-2.7, 1.5]  # log pkpc
-    xlim = [4.5, 9.4]  # log mstar
+    ylim = [-2.7, 1.5] if sims[0].redshift < 9.0 else [-3.6, 1.5]  # log pkpc
+    xlim = [4.5, 9.4] if sims[0].redshift < 9.0 else [4.0, 9.0]  # log mstar
 
     def _draw_data(ax, sims):
-        # Thesan-Zoom (McClymont+26 Figure 2 https://arxiv.org/abs/2503.04894)
-        m26_mstar = [6.0, 7.0, 8.0, 9.0, 9.5]  # log msun
-        m26_rhalf = [-0.18, 0.01, 0.20, 0.41, 0.53]  # log kpc
+        if sims[0].redshift < 8.0:
+            # Thesan-Zoom (McClymont+26 Figure 2 https://arxiv.org/abs/2503.04894)
+            m26_mstar = [6.0, 7.0, 8.0, 9.0, 9.5]  # log msun
+            m26_rhalf = [-0.18, 0.01, 0.20, 0.41, 0.53]  # log kpc
 
-        ax.plot(m26_mstar, m26_rhalf, ":", color="#555", alpha=0.9, label="McClymont+26 (THESAN-ZOOM)")
+            ax.plot(m26_mstar, m26_rhalf, ":", color="#555", alpha=0.9, label="McClymont+26 (THESAN-ZOOM)")
 
-        # Lin+26 SIRIUS (z ~ 5) https://arxiv.org/abs/2602.22206 (Figure 8)
-        l26_label = "Lin+26 (SIRIUS)"
-        l26_mstar = [5.6e4, 6.6e4, 9.5e4, 1.3e5, 1.0e6, 2.4e6, 1.8e6, 3.2e6]  # msun
-        l26_rh2d = np.array([7.7e1, 5.5e1, 7.4e1, 8.5e1, 5.7e1, 1.1e2, 2.7e1, 2.9e1]) / 1000  # pc -> kpc
+            # Lin+26 SIRIUS (z ~ 5) https://arxiv.org/abs/2602.22206 (Figure 8)
+            l26_label = "Lin+26 (SIRIUS)"
+            l26_mstar = [5.6e4, 6.6e4, 9.5e4, 1.3e5, 1.0e6, 2.4e6, 1.8e6, 3.2e6]  # msun
+            l26_rh2d = np.array([7.7e1, 5.5e1, 7.4e1, 8.5e1, 5.7e1, 1.1e2, 2.7e1, 2.9e1]) / 1000  # pc -> kpc
 
-        # ELVES (z=0 local volume, not directly related)
-        label = "Carlsten+21 ELVES (z=0)"
-        xx = np.log10([5e5, 5e8])
-        yy_mid = np.log10([2.26e-1, 1.73e0])
-        yy_low = np.log10([1.37e-1, 1.05e0])
-        yy_high = np.log10([3.72e-1, 2.84e0])
+            # ELVES (z=0 local volume, not directly related)
+            label = "Carlsten+21 ELVES (z=0)"
+            xx = np.log10([5e5, 5e8])
+            yy_mid = np.log10([2.26e-1, 1.73e0])
+            yy_low = np.log10([1.37e-1, 1.05e0])
+            yy_high = np.log10([3.72e-1, 2.84e0])
 
-        ax.plot(xx, yy_mid, "--", color="#999", alpha=0.8, label=label)
-        ax.fill_between(xx, yy_low, yy_high, color="#999", alpha=0.2)
+            ax.plot(xx, yy_mid, "--", color="#999", alpha=0.8, label=label)
+            ax.fill_between(xx, yy_low, yy_high, color="#999", alpha=0.2)
 
-        # Mowla+2019 HST (extrapolation below M* = 9.5)
-        m19_label = r"Mowla+19 HST ($z \sim 3$)"
-        xx = np.array([4.5, 9.5, 11.5])
-        A = 10.0**0.51  # Table 2, z=2.75, star-forming
-        A_high = 10.0 ** (0.51 + 0.09)
-        A_low = 10.0 ** (0.51 - 0.09)
-        alpha = 0.14
-        reff = np.log10(A * (10.0**xx / 7e10) ** alpha)  # log pkpc
+            # Mowla+2019 HST (extrapolation below M* = 9.5)
+            m19_label = r"Mowla+19 HST ($z \sim 3$)"
+            xx = np.array([4.5, 9.5, 11.5])
+            A = 10.0**0.51  # Table 2, z=2.75, star-forming
+            A_high = 10.0 ** (0.51 + 0.09)
+            A_low = 10.0 ** (0.51 - 0.09)
+            alpha = 0.14
+            reff = np.log10(A * (10.0**xx / 7e10) ** alpha)  # log pkpc
 
-        # data constrained vs extrapolation
-        ax.plot(xx[1:], reff[1:], ":", color="#999", alpha=1.0, label=m19_label)
-        ax.plot(xx[:-1], reff[:-1], ":", color="#999", alpha=0.8)
+            # data constrained vs extrapolation
+            ax.plot(xx[1:], reff[1:], ":", color="#999", alpha=1.0, label=m19_label)
+            ax.plot(xx[:-1], reff[:-1], ":", color="#999", alpha=0.8)
 
-        reff_low = np.log10(A_low * (10.0**xx / 7e10) ** alpha)  # log pkpc
-        reff_high = np.log10(A_high * (10.0**xx / 7e10) ** alpha)  # log pkpc
+            reff_low = np.log10(A_low * (10.0**xx / 7e10) ** alpha)  # log pkpc
+            reff_high = np.log10(A_high * (10.0**xx / 7e10) ** alpha)  # log pkpc
 
-        ax.fill_between(xx, reff_low, reff_high, color="#999", alpha=0.2)
+            ax.fill_between(xx, reff_low, reff_high, color="#999", alpha=0.2)
 
-        # Allen+25 (https://arxiv.org/abs/2410.16354v1 Table A1) (rest-optical uses F356W for the 5<z<6 redshift bin)
-        a24_label = r"Allen+25 JWST ($z \sim 5$)"
-        xx = np.array([4.5, 8.0, 9.0, 11.0])
-        A = 10.0 ** (-0.070)
-        sigma_Reff = 0.193  # intrinsic scatter
-        M0 = 1e9
-        alpha = 0.231
-        reff = np.log10(A * (10.0**xx / M0) ** alpha)  # log pkpc
-        log_reff = alpha * np.log10(10.0**xx / M0) + np.log10(A)
-        print(xx)
-        print(reff)
-        print(10.0**log_reff)
+            # Allen+25 (https://arxiv.org/abs/2410.16354v1 Table A1) (rest-optical uses F356W for the 5<z<6 redshift bin)
+            a24_label = r"Allen+25 JWST ($z \sim 5$)"
+            xx = np.array([4.5, 8.0, 9.0, 11.0])
+            A = 10.0 ** (-0.070)
+            sigma_Reff = 0.193  # intrinsic scatter
+            M0 = 1e9
+            alpha = 0.231
+            reff = np.log10(A * (10.0**xx / M0) ** alpha)  # log pkpc
+            log_reff = alpha * np.log10(10.0**xx / M0) + np.log10(A)
+            print(xx)
+            print(reff)
+            print(10.0**log_reff)
 
-        ax.plot(xx, reff, "--", color="#555", alpha=0.9, label=a24_label)
-        ax.fill_between(xx, reff - sigma_Reff, reff + sigma_Reff, color="#555", alpha=0.2)
+            ax.plot(xx, reff, "--", color="#555", alpha=0.9, label=a24_label)
+            ax.fill_between(xx, reff - sigma_Reff, reff + sigma_Reff, color="#555", alpha=0.2)
 
-        # Matharu+24 FRESCO (z ~ 5.3)
-        m24_label = "Matharu+24 FRESCO (z=5)"
-        m24_mstar = [8.1, 8.6, 9.1, 9.6]  # log mstar
-        m24_reff = [-0.56, -0.38, -0.35, -0.13]  # log kpc (stellar continuum)
-        m24_reff_err = 0.1  # dex, assumed
+            # Matharu+24 FRESCO (z ~ 5.3)
+            m24_label = "Matharu+24 FRESCO (z=5)"
+            m24_mstar = [8.1, 8.6, 9.1, 9.6]  # log mstar
+            m24_reff = [-0.56, -0.38, -0.35, -0.13]  # log kpc (stellar continuum)
+            m24_reff_err = 0.1  # dex, assumed
 
-        ax.errorbar(m24_mstar, m24_reff, yerr=m24_reff_err, fmt="D:", color="#555", alpha=0.9, label=m24_label)
+            ax.errorbar(m24_mstar, m24_reff, yerr=m24_reff_err, fmt="D:", color="#555", alpha=0.9, label=m24_label)
 
-        # JELS (https://arxiv.org/abs/2509.08045) (V-band as proxy for bulk of stellar population)
-        # fmt: off
-        s25_label = "Stephenson+25 JELS (z=6)"
-        s25_mstar = [8.23, 8.21, 8.07, 8.19, 8.22, 8.24, 8.19, 8.23, 8.06, 8.17, 8.21, 8.29, 8.52, 8.61, 8.59, 8.57,
-                     8.67, 9.08, 9.15, 9.19, 9.02, 9.06, 9.28]
-        s25_mstar_left = [7.91, 7.97, 7.89, 8.02, 8.09, 8.11, 7.93, 8.03, 7.91, 8.02, 8.03, 8.12, 8.35, 8.44, 8.41,
-                          8.35, 8.55, 8.91, 9.02, 9.01, 8.92, 8.88, 9.19]
-        s25_mstar_right = [8.55, 8.44, 8.25, 8.37, 8.36, 8.37, 8.44, 8.43, 8.21, 8.32, 8.39, 8.47, 8.69, 8.79, 8.77,
-                           8.79, 8.79, 9.26, 9.29, 9.36, 9.13, 9.25, 9.37]
+            # JELS (https://arxiv.org/abs/2509.08045) (V-band as proxy for bulk of stellar population)
+            # fmt: off
+            s25_label = "Stephenson+25 JELS (z=6)"
+            s25_mstar = [8.23, 8.21, 8.07, 8.19, 8.22, 8.24, 8.19, 8.23, 8.06, 8.17, 8.21, 8.29, 8.52, 8.61, 8.59, 8.57,
+                        8.67, 9.08, 9.15, 9.19, 9.02, 9.06, 9.28]
+            s25_mstar_left = [7.91, 7.97, 7.89, 8.02, 8.09, 8.11, 7.93, 8.03, 7.91, 8.02, 8.03, 8.12, 8.35, 8.44, 8.41,
+                            8.35, 8.55, 8.91, 9.02, 9.01, 8.92, 8.88, 9.19]
+            s25_mstar_right = [8.55, 8.44, 8.25, 8.37, 8.36, 8.37, 8.44, 8.43, 8.21, 8.32, 8.39, 8.47, 8.69, 8.79, 8.77,
+                            8.79, 8.79, 9.26, 9.29, 9.36, 9.13, 9.25, 9.37]
 
-        s25_re_V = [-1.45, -1.11, -0.73, -0.70, -0.52, -0.34, -0.29, -0.27, -0.20, -0.08, 0.03, -0.15, -0.38, -0.48,
-                    -0.22, -0.08, 0.13, -0.04, 0.03, -0.04, -0.36, -0.32, -0.35]
-        s25_re_V_up  = [-0.76, -0.91, -0.64, -0.60, -0.42, -0.24, -0.20, -0.18, -0.10, 0.02, 0.12, -0.05, -0.27,
-                        -0.38, -0.12, 0.02, 0.23, 0.05, 0.12, 0.06, -0.26, -0.22, -0.25]
-        s25_re_V_down = [-1.60, -1.30, -0.83, -0.79, -0.62, -0.43, -0.39, -0.37, -0.30, -0.18, -0.07, -0.24, -0.47,
-                         -0.58, -0.33, -0.18, 0.04, -0.14, -0.07, -0.13, -0.46, -0.42, -0.44]
-        # fmt: on
+            s25_re_V = [-1.45, -1.11, -0.73, -0.70, -0.52, -0.34, -0.29, -0.27, -0.20, -0.08, 0.03, -0.15, -0.38, -0.48,
+                        -0.22, -0.08, 0.13, -0.04, 0.03, -0.04, -0.36, -0.32, -0.35]
+            s25_re_V_up  = [-0.76, -0.91, -0.64, -0.60, -0.42, -0.24, -0.20, -0.18, -0.10, 0.02, 0.12, -0.05, -0.27,
+                            -0.38, -0.12, 0.02, 0.23, 0.05, 0.12, 0.06, -0.26, -0.22, -0.25]
+            s25_re_V_down = [-1.60, -1.30, -0.83, -0.79, -0.62, -0.43, -0.39, -0.37, -0.30, -0.18, -0.07, -0.24, -0.47,
+                            -0.58, -0.33, -0.18, 0.04, -0.14, -0.07, -0.13, -0.46, -0.42, -0.44]
+            # fmt: on
 
-        s25_xerr = [np.array(s25_mstar) - np.array(s25_mstar_left), np.array(s25_mstar_right) - np.array(s25_mstar)]
-        s25_yerr = [np.array(s25_re_V) - np.array(s25_re_V_down), np.array(s25_re_V_up) - np.array(s25_re_V)]
+            s25_xerr = [np.array(s25_mstar) - np.array(s25_mstar_left), np.array(s25_mstar_right) - np.array(s25_mstar)]
+            s25_yerr = [np.array(s25_re_V) - np.array(s25_re_V_down), np.array(s25_re_V_up) - np.array(s25_re_V)]
 
-        ax.errorbar(
-            s25_mstar, s25_re_V, xerr=s25_xerr, yerr=s25_yerr, fmt="s", color="#777", alpha=0.7, label=s25_label
-        )
+            ax.errorbar(
+                s25_mstar, s25_re_V, xerr=s25_xerr, yerr=s25_yerr, fmt="s", color="#777", alpha=0.7, label=s25_label
+            )
 
-        # opts = {"marker": "s", "lw": 0, "ms": 4, "color": "#555", "alpha": 0.3}
-        ax.plot(np.log10(l26_mstar), np.log10(l26_rh2d), lw=0, marker="X", color="#555", alpha=0.6, label=l26_label)
+            # opts = {"marker": "s", "lw": 0, "ms": 4, "color": "#555", "alpha": 0.3}
+            ax.plot(np.log10(l26_mstar), np.log10(l26_rh2d), lw=0, marker="X", color="#555", alpha=0.6, label=l26_label)
 
         # JWST PSF (Pirie+25 for JELS)
         psf_arcsec = 0.05  # best case e.g. F090W
-        label = "JWST PSF (0.05'' @ z=5.5)"
+        label = f"JWST PSF (0.05'' @ z={sims[0].redshift:.1f})"
 
         xx = ax.get_xlim()
         yy = np.log10(sims[0].units.arcsecToAngSizeKpcAtRedshift(psf_arcsec))
@@ -819,9 +845,11 @@ def sizes_vs_mstar(sims):
         xlim=xlim,
         ylim=ylim,
         parents=False,
+        sizefac=sizefac,
         legend="simple",
-        legend_ncols=[2, 1],
-        legend_locs=["upper left", "lower right"],
+        legend_ncols=[2, 1] if sims[0].redshift < 9.0 else [1, 4],
+        legend_locs=["upper left", "lower right"] if sims[0].redshift < 9.0 else ["lower right", "upper left"],
+        legend_fill=True if sims[0].redshift < 9.0 else False,
         f_pre=_draw_data,
         f_selection=_zoomSubhaloIDsToPlot,
     )
@@ -909,64 +937,66 @@ def size_halpha_vs_mstar(sims):
     )
 
 
-def gas_mzr(sims):
+def gas_mzr(sims, sizefac=1.0):
     """Diagnostic plot of gas-phase mass-metallicity relation (MZR)."""
     from temet.load.data import asada26, chemerynska24, curti23, logOHp12_solar, nakajima23
 
     xQuant = "mstar2_log"
     yQuant = "Z_gas_sfrwt"
-    ylim = [-2.6, 0.4]  # log Z/Zsun
+    ylim = [-2.6, 0.4] if sims[0].redshift < 9.0 else [-3.1, 0.9]  # log Z/Zsun
     xlim = [4.0, 9.0]  # log mstar
 
     def _draw_data(ax, sims):
         # change main y-axis label, and create second y-axis with 12 + log(O/H) units
         ax.set_ylabel(r"Gas Metallicity $\rm{Z_{gas}}$ [ $\rm{Z_\odot}$ ]")
 
-        yy2 = np.array(ax.get_ylim()) + logOHp12_solar  # 12 + log(O/H)
+        if sims[0].redshift < 8.0:
+            # create second y-axis
+            yy2 = np.array(ax.get_ylim()) + logOHp12_solar  # 12 + log(O/H)
 
-        ax_y2 = ax.twinx()
-        ax_y2.set_ylim(yy2)
-        ax_y2.set_ylabel(r"12 + $\log(\rm{O/H})$")
+            ax_y2 = ax.twinx()
+            ax_y2.set_ylim(yy2)
+            ax_y2.set_ylabel(r"12 + $\log(\rm{O/H})$")
 
-        # Stanton+ (2024) - NIRVANDELS z=3.5 (SB99)
-        s24_mstar = [8.5, 9.5, 10.5]  # log mstar
-        s24_z_b18 = [-0.72, -0.39, -0.06]  # log Z/Zsun (B18 calibration)
-        s24_z_b18_low = [-0.81, -0.42, -0.16]
-        s24_z_b18_high = [-0.62, -0.36, 0.03]
-        s24_z_c17 = [-0.58, -0.39, -0.21]  # alternative C17 calibration
-        s24_z_s24 = [-0.59, -0.30, -0.01]  # alternative S24 calibration
+            # Stanton+ (2024) - NIRVANDELS z=3.5 (SB99)
+            s24_mstar = [8.5, 9.5, 10.5]  # log mstar
+            s24_z_b18 = [-0.72, -0.39, -0.06]  # log Z/Zsun (B18 calibration)
+            s24_z_b18_low = [-0.81, -0.42, -0.16]
+            s24_z_b18_high = [-0.62, -0.36, 0.03]
+            s24_z_c17 = [-0.58, -0.39, -0.21]  # alternative C17 calibration
+            s24_z_s24 = [-0.59, -0.30, -0.01]  # alternative S24 calibration
 
-        # adjust from A09 (Stanton+24) to our Zsun
-        solar_asplund09 = 0.0142
-        fac = solar_asplund09 / sims[0].units.Z_solar
+            # adjust from A09 (Stanton+24) to our Zsun
+            solar_asplund09 = 0.0142
+            fac = solar_asplund09 / sims[0].units.Z_solar
 
-        s24_z_b18 = np.log10(10.0 ** np.array(s24_z_b18) * fac)
-        s24_z_b18_low = np.log10(10.0 ** np.array(s24_z_b18_low) * fac)
-        s24_z_b18_high = np.log10(10.0 ** np.array(s24_z_b18_high) * fac)
-        s24_z_c17 = np.log10(10.0 ** np.array(s24_z_c17) * fac)
-        s24_z_s24 = np.log10(10.0 ** np.array(s24_z_s24) * fac)
+            s24_z_b18 = np.log10(10.0 ** np.array(s24_z_b18) * fac)
+            s24_z_b18_low = np.log10(10.0 ** np.array(s24_z_b18_low) * fac)
+            s24_z_b18_high = np.log10(10.0 ** np.array(s24_z_b18_high) * fac)
+            s24_z_c17 = np.log10(10.0 ** np.array(s24_z_c17) * fac)
+            s24_z_s24 = np.log10(10.0 ** np.array(s24_z_s24) * fac)
 
-        ax.plot(s24_mstar, s24_z_b18, "-", color="#888", alpha=0.8, label="Stanton+24 z~4 VANDELS")
-        ax.fill_between(s24_mstar, s24_z_b18_low, s24_z_b18_high, color="#555", alpha=0.2)
-        # ax.plot(s24_mstar, s24_z_c17, "-", color="#999", alpha=1.0, label="Stanton+24 (C17)")
-        # ax.plot(s24_mstar, s24_z_s24, ":", color="#999", alpha=1.0, label="Stanton+24 (S24)")
+            ax.plot(s24_mstar, s24_z_b18, "-", color="#888", alpha=0.8, label="Stanton+24 z~4 VANDELS")
+            ax.fill_between(s24_mstar, s24_z_b18_low, s24_z_b18_high, color="#555", alpha=0.2)
+            # ax.plot(s24_mstar, s24_z_c17, "-", color="#999", alpha=1.0, label="Stanton+24 (C17)")
+            # ax.plot(s24_mstar, s24_z_s24, ":", color="#999", alpha=1.0, label="Stanton+24 (S24)")
 
-        # Li+23 z=3 (B18 calibration)
-        li23_mstar = [8.1, 9.0, 10.0]  # log mstar
-        li23_z = [-0.59, -0.45, -0.29]  # log Z/Zsun
-        li23_z = np.log10(10.0 ** np.array(li23_z) * fac)
+            # Li+23 z=3 (B18 calibration)
+            li23_mstar = [8.1, 9.0, 10.0]  # log mstar
+            li23_z = [-0.59, -0.45, -0.29]  # log Z/Zsun
+            li23_z = np.log10(10.0 ** np.array(li23_z) * fac)
 
-        li23_mstar = [6.5, 7.5, 8.4, 9.9]
-        li23_12pOH = np.array([7.85, 8.00, 8.14, 8.38])
-        li23_12pOH_up = np.array([7.97, 8.07, 8.19, 8.48])
-        li23_12pOH_down = np.array([7.72, 7.92, 8.10, 8.29])
+            li23_mstar = [6.5, 7.5, 8.4, 9.9]
+            li23_12pOH = np.array([7.85, 8.00, 8.14, 8.38])
+            li23_12pOH_up = np.array([7.97, 8.07, 8.19, 8.48])
+            li23_12pOH_down = np.array([7.72, 7.92, 8.10, 8.29])
 
-        li23_z = li23_12pOH - logOHp12_solar
-        li23_z_up = li23_12pOH_up - logOHp12_solar
-        li23_z_down = li23_12pOH_down - logOHp12_solar
+            li23_z = li23_12pOH - logOHp12_solar
+            li23_z_up = li23_12pOH_up - logOHp12_solar
+            li23_z_down = li23_12pOH_down - logOHp12_solar
 
-        ax.fill_between(li23_mstar, li23_z_down, li23_z_up, color="#888", alpha=0.5)
-        ax.plot(li23_mstar, li23_z, "-.", color="#666", alpha=1.0, label="Li+23 z~3 NIRISS")
+            ax.fill_between(li23_mstar, li23_z_down, li23_z_up, color="#888", alpha=0.5)
+            ax.plot(li23_mstar, li23_z, "-.", color="#666", alpha=1.0, label="Li+23 z~3 NIRISS")
 
         # Kotiwale+25 (https://arxiv.org/abs/2510.19959) (Table 2)
         k25_label = "Kotiwale+25 z~6 EIGER/ALT"
@@ -1056,18 +1086,20 @@ def gas_mzr(sims):
         xlim=xlim,
         ylim=ylim,
         parents=False,
+        sizefac=sizefac,
         legend="simple",
-        legend_fill=False,
+        legend_fill=False if sims[0].redshift < 9.0 else True,
+        legend_ncols=[1, 2] if sims[0].redshift < 9.0 else [1, 1],
         f_pre=_draw_data,
         f_selection=_zoomSubhaloIDsToPlot,
     )
 
 
-def stellar_mzr(sims):
+def stellar_mzr(sims, sizefac=0.8):
     """Diagnostic plot of stellar mass-metallicity relation (MZR)."""
     xQuant = "mstar2_log"
     yQuant = "Z_stars"  # Z_stars is cat/tree (<2rhalf), while Z_stars_masswt is aux (subhalo)
-    ylim = [-2.6, 0.4]  # log Z/Zsun
+    ylim = [-2.6, 0.4] if sims[0].redshift < 9.0 else [-3.1, 0.0]  # log Z/Zsun
     xlim = [4.0, 9.0]  # log mstar
 
     def _draw_data(ax, sims):
@@ -1075,65 +1107,66 @@ def stellar_mzr(sims):
         solar_asplund09 = 0.0142
         fac = solar_asplund09 / sims[0].units.Z_solar
 
-        # Stanton+ (2024) - NIRVANDELS z=3.5 (SB99)
-        s24_mstar = [8.5, 9.5, 10.5]  # log mstar
-        s24_z = [-1.12, -0.82, -0.53]  # log Z/Zsun
-        s24_z_low = [-1.23, -1.01, -0.86]
-        s24_z_high = [-0.79, -0.66, -0.40]
-        s24_z_v40 = [-1.19, -0.97, -0.75]  # "v40 models"
+        if sims[0].redshift < 8.0:
+            # Stanton+ (2024) - NIRVANDELS z=3.5 (SB99)
+            s24_mstar = [8.5, 9.5, 10.5]  # log mstar
+            s24_z = [-1.12, -0.82, -0.53]  # log Z/Zsun
+            s24_z_low = [-1.23, -1.01, -0.86]
+            s24_z_high = [-0.79, -0.66, -0.40]
+            s24_z_v40 = [-1.19, -0.97, -0.75]  # "v40 models"
 
-        s24_z = np.log10(10.0 ** np.array(s24_z) * fac)
-        s24_z_low = np.log10(10.0 ** np.array(s24_z_low) * fac)
-        s24_z_high = np.log10(10.0 ** np.array(s24_z_high) * fac)
-        s24_z_v40 = np.log10(10.0 ** np.array(s24_z_v40) * fac)
+            s24_z = np.log10(10.0 ** np.array(s24_z) * fac)
+            s24_z_low = np.log10(10.0 ** np.array(s24_z_low) * fac)
+            s24_z_high = np.log10(10.0 ** np.array(s24_z_high) * fac)
+            s24_z_v40 = np.log10(10.0 ** np.array(s24_z_v40) * fac)
 
-        ax.plot(s24_mstar, s24_z, "-", color="#999", alpha=1.0, label="Stanton+24 ($z=3.5$)")
-        ax.fill_between(s24_mstar, s24_z_low, s24_z_high, color="#555", alpha=0.2)
-        # ax.plot(s24_mstar, s24_z_v40, "-", color="#999", alpha=1.0, label="Stanton+24 v40")
+            ax.plot(s24_mstar, s24_z, "-", color="#999", alpha=1.0, label="Stanton+24 ($z=3.5$)")
+            ax.fill_between(s24_mstar, s24_z_low, s24_z_high, color="#555", alpha=0.2)
+            # ax.plot(s24_mstar, s24_z_v40, "-", color="#999", alpha=1.0, label="Stanton+24 v40")
 
-        # Cullen+ (2019)  2.5 < z < 5.0 (SB99)
-        # c19_mstar = [8.5, 9.5, 10.2]  # log mstar
-        # c19_z = [-1.08, -0.82, -0.63]  # log Z/Zsun
-        # c19_z = np.log10(10.0 ** np.array(c19_z) * fac)
+            # Cullen+ (2019)  2.5 < z < 5.0 (SB99)
+            # c19_mstar = [8.5, 9.5, 10.2]  # log mstar
+            # c19_z = [-1.08, -0.82, -0.63]  # log Z/Zsun
+            # c19_z = np.log10(10.0 ** np.array(c19_z) * fac)
 
-        # ax.plot(c19_mstar, c19_z, "--", color="#999", alpha=1.0, label="Cullen+19 ($2.5<z<5$)")
+            # ax.plot(c19_mstar, c19_z, "--", color="#999", alpha=1.0, label="Cullen+19 ($2.5<z<5$)")
 
-        # Chartab+ (2023) z=2.5, Kashino+ (2022) z=2 (BPASS)
-        # k22_mstar = [8.9, 9.5, 10.0, 10.5]  # log mstar
-        # k22_z = [-1.16, -0.97, -0.81, -0.65]  # log Z/Zsun
-        # k22_z = np.log10(10.0 ** np.array(k22_z) * fac)
+            # Chartab+ (2023) z=2.5, Kashino+ (2022) z=2 (BPASS)
+            # k22_mstar = [8.9, 9.5, 10.0, 10.5]  # log mstar
+            # k22_z = [-1.16, -0.97, -0.81, -0.65]  # log Z/Zsun
+            # k22_z = np.log10(10.0 ** np.array(k22_z) * fac)
 
-        # ax.plot(k22_mstar, k22_z, ":", color="#999", alpha=1.0, label="Kashino+22 z=2-3")
+            # ax.plot(k22_mstar, k22_z, ":", color="#999", alpha=1.0, label="Kashino+22 z=2-3")
 
-        # Calabro+ (2021), z=2-5 (UV Index)
-        c21_mstar = [8.5, 9.5, 10.5]  # log mstar
-        c21_z = [-1.23, -0.83, -0.45]  # log Z/Zsun
-        c21_z = np.log10(10.0 ** np.array(c21_z) * fac)
+            # Calabro+ (2021), z=2-5 (UV Index)
+            c21_mstar = [8.5, 9.5, 10.5]  # log mstar
+            c21_z = [-1.23, -0.83, -0.45]  # log Z/Zsun
+            c21_z = np.log10(10.0 ** np.array(c21_z) * fac)
 
-        ax.plot(c21_mstar, c21_z, "-.", color="#999", alpha=1.0, label="Calabro+21 ($z=2-5$)")
+            ax.plot(c21_mstar, c21_z, "-.", color="#999", alpha=1.0, label="Calabro+21 ($z=2-5$)")
 
-        # THESAN-ZOOM z=6 (McClymont+26 Figure 3)
-        m26_mstar = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0]  # log mstar
-        m26_z = [-1.83, -1.50, -1.19, -0.90, -0.63, -0.39]  # log Z/Zsun
-        m26_label = "McClymont+26"
+            # THESAN-ZOOM z=6 (McClymont+26 Figure 3)
+            m26_mstar = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0]  # log mstar
+            m26_z = [-1.83, -1.50, -1.19, -0.90, -0.63, -0.39]  # log Z/Zsun
+            m26_label = "McClymont+26"
 
-        m26_z_solar = 0.02  # Sec 2.3 last paragraph
-        fac = m26_z_solar / sims[0].units.Z_solar
-        m26_z = np.log10(10.0 ** np.array(m26_z) * fac)
+            m26_z_solar = 0.02  # Sec 2.3 last paragraph
+            fac = m26_z_solar / sims[0].units.Z_solar
+            m26_z = np.log10(10.0 ** np.array(m26_z) * fac)
 
-        ax.plot(m26_mstar, m26_z, "--", color="#555", alpha=0.9, label=m26_label)
+            ax.plot(m26_mstar, m26_z, "--", color="#555", alpha=0.9, label=m26_label)
 
-        # FIRE z=6 (Ma+16)
-        ma16_mstar = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0]  # log mstar
-        ma16_z = [-2.09, -1.76, -1.44, -1.12, -0.80, -0.49]  # log Z/Zsun
-        ma16_label = "Ma+16 (FIRE)"
+            # FIRE z=6 (Ma+16)
+            ma16_mstar = [6.0, 7.0, 8.0, 9.0, 10.0, 11.0]  # log mstar
+            ma16_z = [-2.09, -1.76, -1.44, -1.12, -0.80, -0.49]  # log Z/Zsun
+            ma16_label = "Ma+16 (FIRE)"
 
-        ma16_z = np.log10(10.0 ** np.array(ma16_z) * fac)  # taken from McClymont+26, assume unified Z_solar
+            ma16_z = np.log10(10.0 ** np.array(ma16_z) * fac)  # taken from McClymont+26, assume unified Z_solar
 
-        ax.plot(ma16_mstar, ma16_z, "-.", color="#555", alpha=0.9, label=ma16_label)
+            ax.plot(ma16_mstar, ma16_z, "-.", color="#555", alpha=0.9, label=ma16_label)
 
-        # note: Rey+25 gives stellar MZR (in <Fe/H>) at z~10 for Megatron
-        # roughly on top of local z~0 dwarfs, could do a similar comparison
+            # note: Rey+25 gives stellar MZR (in <Fe/H>) at z~10 for Megatron
+            # roughly on top of local z~0 dwarfs, could do a similar comparison
 
         # Nakane+25 (https://arxiv.org/abs/2503.11457) (uses Z_sun from Asplund+09)
         n25_label = "Nakane+25 (z=9-12)"
@@ -1168,8 +1201,8 @@ def stellar_mzr(sims):
         yQuant=yQuant,
         xlim=xlim,
         ylim=ylim,
-        sizefac=0.8,
         parents=False,
+        sizefac=sizefac,
         legend="simple",
         legend_ncols=[1, 3],
         legend_fill=False,
@@ -2025,17 +2058,17 @@ def run_table_latex():
             N_Cl = np.where((grnr == haloID) & (cen_flag == 0) & (mstar > 0))[0]
 
             s = f"{sim.simName:<16} z={sim.redshift:.2f} [{haloID = }] "
-            s += f"Mhalo: {mhalo[subID]:.2f} "
-            s += f"Mstar: {mstar[subID]:.2f} ".replace("nan", "   0")
-            s += f"SFR: {sfr_100myr[subID]:.2f} "
-            s += f"Z*: {z_stars_masswt[subID]:.2f} ".replace("nan", "  ---")
-            s += f"Zgas: {z_gas_sfrwt[subID]:.2f}".replace("nan", "  ---")
+            s += f"Mhalo: {mhalo[subID]:5.2f} "
+            s += f"Mstar: {mstar[subID]:5.2f} ".replace("nan", "   0")
+            s += f"SFR: {sfr_100myr[subID]:5.2f} "
+            s += f"Z*: {z_stars_masswt[subID]:5.2f} ".replace("nan", "  ---")
+            s += f"Zgas: {z_gas_sfrwt[subID]:5.2f}".replace("nan", "  ---")
             s += f" R*: {R_stars[subID]:5.1f} ".replace("nan", "  ---")
-            s += f"Vrot: {vrot[subID]:4.1f} ".replace("nan", "---")
+            s += f"Vrot: {vrot[subID]:5.1f} ".replace("nan", "---")
             s += f"Sigma: {sigma[subID]:4.1f} ".replace("nan", "---")
             s += f"(V/s): {vrot[subID] / sigma[subID]:4.1f} ".replace("nan", "---")
             s += f"N_Cl: {N_Cl.size:>3}"
-            s += f" M_BH: {M_BH:.3f}"
+            s += f" M_BH: {M_BH:.2f}"
             print(s)
 
 
@@ -2064,7 +2097,7 @@ def plotSmallestCellSizes(sims, sizefac=0.8):
     ax.set_xlabel("Stellar Mass [ log M$_{\\odot}$ ]")
     ax.set_ylabel("Minimum Gas Cell Size [ pc ]")
     ax.set_yscale("log")
-    ax.set_xlim([4.5, 9.0])
+    ax.set_xlim([4.0, 9.0])
 
     # loop over simulations
     for sim in sims:
@@ -2078,23 +2111,32 @@ def plotSmallestCellSizes(sims, sizefac=0.8):
 
         # plot, use redshift as color
         label = sim.simName.replace("_ST15", "")
-        (l,) = ax.plot(mstar, min_cell_size, marker="o", linestyle="None", label=label)
-        ax.plot(mstar, mean_cell_size, marker="s", color=l.get_color())
+        # (l,) = ax.plot(mstar, min_cell_size, marker="o", linestyle="None", label=label)
+        # ax.plot(mstar, mean_cell_size, marker="s", color=l.get_color())
+        ax.plot(mstar, mean_cell_size, marker="s", linestyle="None", label=label)
 
     # add second legend that identifies the marker shapes as min vs mean
-    handles = [
-        plt.Line2D([0], [0], marker="o", color="black", label="Minimum", linestyle=""),
-        plt.Line2D([0], [0], marker="s", color="black", label="Mean", linestyle=""),
-    ]
-    legend2 = ax.legend(handles=handles, loc="upper right")
-    ax.add_artist(legend2)
+    # handles = [
+    #    plt.Line2D([0], [0], marker="o", color="black", label="Minimum", linestyle=""),
+    #    plt.Line2D([0], [0], marker="s", color="black", label="Mean", linestyle=""),
+    # ]
+    # legend2 = ax.legend(handles=handles, loc="upper right")
+    # ax.add_artist(legend2)
 
-    ax.plot([5.0, 8.5], [1e0, 5e-3], "--", color="#000", alpha=0.2)
+    ax.plot([4.7, 7.2], [2e0, 5e-2], "-", color="#000", alpha=0.2)
+    ax.text(4.45, 1.6e0, "L16", fontsize=14, rotation=-55, color="#000", alpha=0.2)
+
+    ax.plot([5.9, 8.4], [2e0, 5e-2], "--", color="#000", alpha=0.2)
+    ax.text(5.65, 1.6e0, "L15", fontsize=14, rotation=-55, color="#000", alpha=0.2)
+
+    ax.plot([7.1, 8.9], [2e0, 1.5e-1], ":", color="#000", alpha=0.2)
+    ax.text(6.85, 1.6e0, "L14", fontsize=14, rotation=-55, color="#000", alpha=0.2)
 
     # legend, colorbar and save plot
-    ax.legend(loc="lower left", ncols=2)
+    ax.legend(loc="lower left", ncols=1)
 
     fig.savefig("smallest_cell_size_vs_mstar.pdf")
+    plt.close(fig)
 
 
 # -------------------------------------------------------------------------------------------------
@@ -2114,14 +2156,21 @@ def paperPlots(a=False):
     sims = _get_existing_sims(variants, res, hInds, redshift, all=False, single=True)
 
     # contamination diagnostic printout (info only)
-    for sim in []:  # sims:
-        subIDs = _zoomSubhaloIDsToPlot(sim)
-        for subID in subIDs:
-            subhalo = sim.subhalo(subID)
-            s = f" h[{subhalo['SubhaloGrNr']}] sub[{subID:4d}] "
-            s += f"Re = {sim.units.codeLengthToPc(subhalo['SubhaloHalfmassRadType'][4]):.2f} pc, "
-            s += f"M_BH = {sim.units.codeMassToLogMsun(subhalo['SubhaloBHMass'])[0]:.2f}"
-            print(s)
+    if 0:
+        count = 0
+        sims.append(simParams("structures", hInd=268, res=13, variant="ST15", redshift=5.5))
+        for sim in sims:
+            subIDs = _zoomSubhaloIDsToPlot(sim, contam_frac_thresh=0, min_mstar=5.0)  # , verbose=True)
+            for subID in subIDs:
+                subhalo = sim.subhalo(subID)
+                s = f" h[{subhalo['SubhaloGrNr']}] sub[{subID:4d}] "
+                s += f"Re = {sim.units.codeLengthToPc(subhalo['SubhaloHalfmassRadType'][4]):.2f} pc, "
+                s += f"M_BH = {sim.units.codeMassToLogMsun(subhalo['SubhaloBHMass'])[0]:.2f}"
+                # print(s)
+
+            count += len(subIDs)
+        print(f" Total subhalos satisfying contam and mass criteria: [{count}]")
+        return
 
     # ------------
 
@@ -2146,7 +2195,7 @@ def paperPlots(a=False):
         sims_loc.append(simParams("structures", hInd=1958, res=14, variant=v, redshift=5.5, haloInd=0))
         sims_loc.append(simParams("structures", hInd=5072, res=14, variant=v, redshift=5.5, haloInd=0))
         sims_loc.append(simParams("structures", hInd=5072, res=14, variant=v, redshift=5.5, haloInd=1))
-        sims_loc.append(simParams("structures", hInd=15581, res=14, variant=v, redshift=5.5, haloInd=0))
+        sims_loc.append(simParams("structures", hInd=15581, res=15, variant=v, redshift=5.6, haloInd=0))
         sims_loc.append(simParams("structures", hInd=23908, res=15, variant=v, redshift=5.5, haloInd=0))
         sims_loc.append(simParams("structures", hInd=31619, res=15, variant=v, redshift=5.5, haloInd=0))
         sims_loc.append(simParams("structures", hInd=31619, res=15, variant=v, redshift=5.5, haloInd=1))
@@ -2157,7 +2206,7 @@ def paperPlots(a=False):
         sims_loc.append(simParams("structures", hInd=446076, res=16, variant=v, redshift=6.0, haloInd=0))
         sims_loc.append(simParams("structures", hInd=539722, res=16, variant=v, redshift=5.5, haloInd=0))
 
-        vis_gallery_galaxy(sims_loc, conf=0)
+        # vis_gallery_galaxy(sims_loc, conf=0)
         vis_gallery_galaxy(sims_loc, conf=1)
 
     # fig 5a: sfr vs mstar relation
@@ -2175,20 +2224,28 @@ def paperPlots(a=False):
     # fig 5b: star formation history (using stellar histo) (one plot per halo, i.e. gallery of small panels)
     if 0 or a:
         quant = "sfr2"
-        opts = {"xlim": [12.5, 5.5], "ylim": [-5.5, 1.0], "sizefac": 0.6, "legend": "simple"}
+        opts = {"xlim": [12.5, 5.5], "ylim": [-5.5, 1.0], "sizefac": 0.5, "legend": "simple"}
         # opts["f_selection"] = _zoomSubhaloIDsToPlot  # plot additional (uncontamined) galaxies as faint lines
 
         for i, sim in enumerate(sims):
             opts["color"] = colors[i]
             opts["legend_locs"] = ["upper left", "lower right"] if sim.hInd < 30000 else ["lower right", "upper left"]
-            subhalos_evo.tracks1d([sim], quant, sfh_lin=False, sfh_treebased=False, parents=False, **opts)
 
             if sim.hInd <= 31619:
-                # show second halo as well ("b" in legend)
-                sim_b = simParams(
-                    run="structures", res=sim.res, hInd=sim.hInd, variant=sim.variant, haloInd=1, redshift=sim.redshift
-                )
-                subhalos_evo.tracks1d([sim_b], quant, sfh_lin=False, sfh_treebased=False, parents=False, **opts)
+                # show second/third halos as well (label "a", "b", "c" in legend)
+                for haloInd in [0, 1, 2, 5, 6]:
+                    sim = simParams(
+                        run="structures",
+                        res=sim.res,
+                        hInd=sim.hInd,
+                        variant=sim.variant,
+                        haloInd=haloInd,
+                        redshift=sim.redshift,
+                    )
+                    subhalos_evo.tracks1d([sim], quant, sfh_lin=False, sfh_treebased=False, parents=False, **opts)
+            else:
+                # show only first halo
+                subhalos_evo.tracks1d([sim], quant, sfh_lin=False, sfh_treebased=False, parents=False, **opts)
 
     # fig 6: sfr burstyness (10/100 myr ratios) vs redshift
     if 0 or a:
@@ -2226,13 +2283,12 @@ def paperPlots(a=False):
 
     # fig 8: phase space diagrams (show one halo)
     if 0 or a:
-        # sims = [simParams("structures", hInd=219612, res=16, variant="ST15", snap=375)] # old
-        sims = [simParams("structures", hInd=73172, res=16, variant="ST15", redshift=9.0)]
-        for sim in sims:
-            phase_diagram(sim)  # mass
-            phase_diagram(sim, cQuant="Z_solar")
-            phase_diagram(sim, cQuant="vrad")
-            phase_diagram(sim, cQuant="rad_rvir")
+        # sim = simParams("structures", hInd=219612, res=16, variant="ST15", snap=375) # old
+        sim = simParams("structures", hInd=73172, res=16, variant="ST15", redshift=9.0)
+        phase_diagram(sim)  # mass
+        phase_diagram(sim, cQuant="Z_solar")
+        phase_diagram(sim, cQuant="vrad")
+        phase_diagram(sim, cQuant="rad_rvir")
 
     # fig 9a - gas metallicity
     if 0 or a:
@@ -2366,8 +2422,8 @@ def paperPlots(a=False):
 
         haloIDs = [0, 0, 0]  # only plot the main halo of each res level
 
-        xlim = [-4, 11]
-        ylim = [-3.5, 2.5]
+        xlim = [-2, 8]
+        ylim = [-2.5, 2.0]
 
         def f_pre(ax):
             ax.plot([-2.5, 12], [1.0, 1.0], "-", color="#ccc")
@@ -2380,10 +2436,44 @@ def paperPlots(a=False):
             ax.text(xlim[1] - 0.3, -0.9, "0.1 pc", color="#bbb", fontsize=12, ha="right", va="bottom")
             ax.text(xlim[1] - 0.3, -1.9, "0.01 pc", color="#bbb", fontsize=12, ha="right", va="bottom")
 
-            ax.plot([6.0, 6.0], [-5, -0.5], "--", color="#ccc")
+            ax.plot([6.0, 6.0], [ylim[0] + 0.1, -0.5], "--", color="#ccc")
 
-        median(sims, xQuant="nh", yQuant="cellsize_pc", haloIDs=haloIDs, f_pre=f_pre, xlim=xlim, ylim=ylim, sizefac=0.8)
-        histogram1d(sims, ptProperty="cellsize_pc", haloIDs=haloIDs, xlim=ylim, ylim=[-3.2, 0.2], sizefac=0.8)
+        def f_post(ax, **kwargs):
+            # filter out the high-density tail from h219612_L16 contributed by high-dens photoionized gas
+            for line in ax.lines:
+                if "L16" in line.get_label():
+                    x, y = line.get_data()
+                    y[x > 6.5] = np.nan
+                    line.set_ydata(y)
+
+        def f_post2(ax, **kwargs):
+            # as above, but for the cellsize histogram
+            for line in ax.lines:
+                if "L16" in line.get_label():
+                    x, y = line.get_data()
+                    y[x < -1.7] = np.nan
+                    line.set_ydata(y)
+
+        median(
+            sims,
+            xQuant="nh",
+            yQuant="cellsize_pc",
+            haloIDs=haloIDs,
+            f_pre=f_pre,
+            f_post=f_post,
+            xlim=xlim,
+            ylim=ylim,
+            sizefac=0.8,
+        )
+        histogram1d(
+            sims,
+            ptProperty="cellsize_pc",
+            haloIDs=haloIDs,
+            f_post=f_post2,
+            xlim=[-2.0, 2.5],
+            ylim=[-3.0, 0.3],
+            sizefac=0.8,
+        )
 
     # appendix B: resolution convergence panels
     if 0 or a:
@@ -2418,6 +2508,29 @@ def paperPlots(a=False):
                 f_selection=_zoomSubhaloIDsToPlot,
                 saveFilename=f"scatter2d_res_convergence_{quant}.pdf",
             )
+
+    # appendix C: results at z=10
+    if 0:
+        redshift = 10.0  # z=10.3 catches h1958_L15, h15581_L16 and h31619_L16 (can change to z=10.0 soon)
+        sims = _get_existing_sims(variants, res, hInds, redshift, all=False, single=True)
+
+        smhm_relation(sims, sizefac=0.8)
+        sfr_vs_mstar(sims, yQuant="sfr_100myr", sizefac=0.8)
+        gas_mzr(sims, sizefac=0.8)
+        stellar_mzr(sims, sizefac=0.8)
+        sizes_vs_mstar(sims, sizefac=0.8)
+
+        # star formation histories, all halos together (using stellar histo)
+        opts = {
+            "xlim": [20.0, 10.0],
+            "ylim": [-4.5, 1.0],
+            "sizefac": 0.8,
+            "legend": "simple",
+            "legend_locs": ["lower right", "upper left"],
+            "legend_ncols": [1, 4],
+            "legend_fill": False,
+        }
+        subhalos_evo.tracks1d(sims, "sfr2", sfh_lin=False, sfh_treebased=False, parents=False, **opts)
 
     # diagnostic: equilibrium curves of new grackle tables
     if 0:

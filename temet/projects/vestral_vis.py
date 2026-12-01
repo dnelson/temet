@@ -258,7 +258,7 @@ def vis_single_galaxy(sP, conf=0, size=None, noSats=False):
 
 def vis_gallery_galaxy(sims, conf=0):
     """Visualization: gallery of images of galaxies (one per run)."""
-    # conf in [0,1] - Nelson+ cluster paper
+    # conf in [0,1] - Nelson+ intro paper
     # conf in [2,3,4,5,6] - Anirudh+ disk paper
     # conf >= 7 - Pillepich+ NSC paper
     rVirFracs = [1.0]
@@ -286,7 +286,8 @@ def vis_gallery_galaxy(sims, conf=0):
         partType = "stars"
         partField = "stellarCompObsFrame"
         valMinMax = None
-        autoLimits = [1, 99.5]  # percentiles for auto-scaling of stellar band images
+        autoLimits = True
+        # autoLimits = [1, 99.5]  # percentiles for auto-scaling of stellar band images
 
     if conf == 2:
         partType = "gas"

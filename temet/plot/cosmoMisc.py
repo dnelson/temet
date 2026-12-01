@@ -1843,11 +1843,11 @@ def simHighZComparison():
             opts["s"] = opts["ms"] ** 2  # units are linear vs area
             del opts["ms"]
 
-            w_L16 = np.where((np.log10(y) >= 9.0) & (x == 3))  # h73172 and higher (Oct 2026)
+            w_L16 = np.where((np.log10(y) >= 9.0) & (x == 3))  # h73172 and higher (Dec 2026)
             ax.scatter(x[w_L16], y[w_L16], color=l.get_color(), ls="None", marker=marker, **opts)
 
-            w_L16 = np.where((np.log10(y) >= 10.0) & (x == 24))  # h1958 and h5072 (Oct 2026)
-            ax.scatter(x[w_L16], y[w_L16], color=l.get_color(), ls="None", marker=marker, **opts)
+            w_L15 = np.where((np.log10(y) >= 10.0) & (x == 24))  # h1958 and h5072 (Dec 2026)
+            ax.scatter(x[w_L15], y[w_L15], color=l.get_color(), ls="None", marker=marker, **opts)
 
         if sim["name"] == "SIRIUS":
             # add Kaneko+26 galaxy (upper limit) manually

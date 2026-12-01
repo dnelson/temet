@@ -122,7 +122,7 @@ def _add_legends_simple(
             handles.append(plt.Line2D([0], [0], color=c, lw=0, marker=marker, ms=12))
 
         labels.append("h%d" % hInd)
-        if haloInd is not None and haloInd > 0:
+        if haloInd is not None and haloInd >= 0:
             labels[-1] += chr(ord("a") + haloInd)  # 0->a, 1->b, and so on
 
     legend2 = ax.legend(handles, labels, loc=locs[1], ncols=ncols[1], **legParams)
@@ -247,8 +247,16 @@ def scatter2d(
 
         # mass threshold
         if "mhalo" in xQuant:
-            mhalo_min = sim_parent_relation.units.codeMassToLogMsun(sim_parent_relation.dmParticleMass * 100)
+            # mhalo_min = sim_parent_relation.units.codeMassToLogMsun(sim_parent_relation.dmParticleMass * 100)
+            mhalo_min = 9.0
             w = np.where(xm >= mhalo_min)[0]
+            xm = xm[w]
+            ym = ym[w]
+            pm = pm[:, w]
+
+        if "mstar" in xQuant:
+            mstar_min = 5.5
+            w = np.where(xm >= mstar_min)[0]
             xm = xm[w]
             ym = ym[w]
             pm = pm[:, w]
@@ -355,7 +363,7 @@ def scatter2d(
             marker_loc = markerstyle
 
             if markerstyle is None:
-                ms_loc = (sim.res - 10) * 2.5 + 4
+                ms_loc = 19  # (sim.res - 10) * 2.5 + 4
                 if sizefac < 1:
                     ms_loc -= 6
                 # lw_loc = sim.res - 10
@@ -369,25 +377,53 @@ def scatter2d(
 
             clip = False if marker_lim else True
 
+            if yQuant == "mass_smbh" and sim.run == "structures":
+                # bring any points below the seed mass up (unimportant noise in MASSIVE_SEEDS without further growth)
+                if yval < 3.0:
+                    yval = 3.0
+
             (l,) = ax.plot(xval, yval, marker=marker, clip_on=clip, label="", color=c, **marker_loc)
 
             if tracks and sim.hasMergerTree:
                 # various criterion for how far back to go
-                max_z = max(10.0, sim.redshift + 2.0)
+                max_z = max(10.0, sim.redshift + 5.0)
                 dz = 0.2
                 min_mstar = 4.5
 
                 if not isinstance(tracks, bool):
                     dz = tracks
 
-                # sample at a number of discrete redshifts
-                z_vals = np.arange(sim.redshift + dz, max_z, dz)
+                z_vals = None
+                if str(tracks) != "all" and not (sim.simName == "h1958_L14_ST15" and subhaloID == 0 and sim.snap > 336):
+                    z_vals = np.arange(sim.redshift + dz, max_z, dz)
 
-                if str(tracks) == "all":
-                    z_vals = None
-
+                # load requested quantities along the merger tree (MPB) for this subhalo
                 quants = [xQuant, yQuant] if cQuant is None else [xQuant, yQuant, cQuant]
                 mpb = sim.quantMPB(sim.zoomSubhaloID, quants=quants, z_vals=z_vals)
+
+                if sim.simName == "h1958_L14_ST15" and subhaloID == 0 and sim.snap > 336:
+                    # MPB tracking of main target is broken at index 60, snap 337, where it decides on sub 150 (mstar=0)
+                    # instead sub 0 has the correct mstar, but no MPB, on to snap 336 where sub 0 has a good MPB
+                    sim_loc = sim.copy()
+                    sim_loc.setSnap(336)
+                    mpb_loc = sim_loc.quantMPB(subhaloID, quants=quants)
+                    # assert np.count_nonzero(np.isfinite(mpb[xQuant][-mpb_loc[xQuant].size :])) == 0 # e.g. m200 ok
+                    # assert np.count_nonzero(np.isfinite(mpb[yQuant][-mpb_loc[yQuant].size :])) == 0
+
+                    mpb[xQuant][-mpb_loc[xQuant].size :] = mpb_loc[xQuant]  # patch
+                    mpb[yQuant][-mpb_loc[yQuant].size :] = mpb_loc[yQuant]  # patch
+                    if cQuant is not None:
+                        # assert np.count_nonzero(np.isfinite(mpb[cQuant][-mpb_loc[cQuant].size :])) == 0
+                        mpb[cQuant][-mpb_loc[cQuant].size :] = mpb_loc[cQuant]  # patch
+
+                    # sample at a number of discrete redshifts (did not do it within quantMPB for this case)
+                    if str(tracks) != "all":
+                        z_vals = np.arange(sim.redshift + dz, max_z, dz)
+                        z_inds = np.array([closest(mpb["z"], z_val)[1] for z_val in z_vals])
+                        mpb[xQuant] = mpb[xQuant][z_inds]
+                        mpb[yQuant] = mpb[yQuant][z_inds]
+                        if cQuant is not None:
+                            mpb[cQuant] = mpb[cQuant][z_inds]
 
                 x_track = mpb[xQuant]
                 y_track = mpb[yQuant]
@@ -427,7 +463,7 @@ def scatter2d(
 
                 if cQuant is None:
                     # variable alpha, decaying towards high redshift
-                    alpha = np.linspace(0.6, 0.2, x_track.size)
+                    alpha = np.linspace(1.0, 0.6, x_track.size)
 
                     r, g, b = to_rgb(l.get_color())
                     xy_c = [[r, g, b, a] for a in alpha]
@@ -688,7 +724,10 @@ def tracks1d(
 
         ylabel = ylabel.replace(r"<2r_{\star},", "")  # aperture restriction on SFH not yet implemented
 
-        if np.min(xMinMax) > 5.0:
+        if np.min(xMinMax) > 9.0:
+            xx = np.array([10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 19.99])
+            xlabels = np.array(["10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"])
+        elif np.min(xMinMax) > 5.0:
             xx = np.array([5.5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
             xlabels = np.array(["5.5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"])
         else:
@@ -796,6 +835,9 @@ def tracks1d(
                     # overplot 1 Myr and 10 Myr
                     ax.plot(sfh["z"][w], sfh["mass_or_sfr"][w], ls=linestyle, lw=lw_loc, color=c, alpha=0.7)
                     ax.plot(sfh_10["z"][w_10], sfh_10["mass_or_sfr"][w_10], ls=linestyle, lw=lw_loc, color=c, alpha=1.0)
+                # elif len(hInds) > 1 and sims[0].redshift > 9.0:
+                #    # plot only 10 Myr
+                #    ax.plot(sfh_10["z"][w_10], sfh_10["mass_or_sfr"][w_10], ls=linestyle, lw=lw_loc, color=c, alpha=1.0)
                 else:
                     ax.plot(sfh["z"][w], sfh["mass_or_sfr"][w], ls=linestyle, lw=lw_loc, color=c, alpha=alpha)
 
@@ -803,7 +845,7 @@ def tracks1d(
                 if len(w[0]) > 0:
                     x = sfh["z"][w][-1]
                     y = sfh["mass_or_sfr"][w][-1]
-                    ax.plot([x, sim.redshift], [y, y], ls=linestyle, lw=lw_loc, color=c, alpha=0.2)
+                    ax.plot([x, sim.redshift], [y, y], ls=linestyle, lw=lw_loc, color=c, alpha=alpha)
             else:
                 # general case
                 mpb = sim.quantMPB(subhaloID, quants=[quant], smooth=smooth, treeName=treeName)
@@ -815,6 +857,19 @@ def tracks1d(
                 vals_track = mpb[quant]
                 if valLog and not sfh_lin:
                     vals_track = logZeroNaN(vals_track)
+
+                if sim.simName == "h1958_L14_ST15" and subhaloID == 0:
+                    # MPB tracking of main target is broken at index 60, snap 337, where it decides on sub 150 (mstar=0)
+                    # instead sub 0 has the correct mstar, but no MPB, on to snap 336 where sub 0 has a good MPB
+                    sim_loc = sim.copy()
+                    sim_loc.setSnap(336)
+                    mpb_loc = sim_loc.quantMPB(subhaloID, quants=[quant], smooth=smooth, treeName=treeName)
+                    assert np.count_nonzero(np.isfinite(vals_track[-mpb_loc[quant].size :])) == 0
+
+                    if valLog and not sfh_lin:
+                        mpb_loc[quant] = logZeroNaN(mpb_loc[quant])
+
+                    vals_track[-mpb_loc[quant].size :] = mpb_loc[quant]  # patch
 
                 vals_track = _filter_time_track(vals_track, monotonic=monotonic, smooth_custom=smooth_custom)
 
@@ -881,8 +936,8 @@ def tracks1d(
         )
 
     hStr = "" if len(set(hInds)) > 1 else "_h%d" % hInds[0]
-    if sim.haloInd == 1:
-        hStr += "b"
+    if sim.haloInd is not None:
+        hStr += chr(ord("a") + sim.haloInd)  # 0->a, 1->b, and so on
     tStr = "_tree" if sfh_treebased else ""
     saveNameDefault = f"tracks1d_evo_{quant}-vs-redshift{hStr}{tStr}.pdf"
 

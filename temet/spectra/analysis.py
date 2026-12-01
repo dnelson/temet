@@ -145,7 +145,7 @@ def load_spectra_subset(
 
     # x-axis in velocity space?
     if dv:
-        wave, flux = wave_to_dv(sim, wave, flux, dv)
+        wave, flux = wave_to_dv(wave, flux, dv)
 
     return wave, flux, EW, N, lineNames
 
@@ -154,7 +154,6 @@ def wave_to_dv(wave, flux, dv):
     """Convert a spectrum as a function of wavelength to velocity space, centering at the tau-weighted mean wavelength.
 
     Args:
-      sim (:py:class:`~util.simParams`): simulation instance.
       wave (np.ndarray): wavelength array [Ang].
       flux (np.ndarray): flux array, shape (n_spectra, n_wave).
       dv (float): velocity window (+/-) [km/s].

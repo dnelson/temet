@@ -684,11 +684,8 @@ def loadMassAndQuantity(sP, partType, partField, rotMatrix, rotCenter, method, w
         lineName = partField.split("_")[1].replace("-", " ")  # e.g. "O--8-16.0067A" -> "O  8 16.0067A"
 
         # compute line emission flux for each gas cell in [erg/s/cm^2] or [photon/s/cm^2]
-        if 1:
-            # use cache
-            assert not zeroSfr  # not implemented in cache
-            assert not lumUnits  # not implemented in cache
-            assert not dustDepletion  # not implemented in cache
+        if not any((zeroSfr, lumUnits, dustDepletion)):
+            # use cache if none of (zeroSfr,lumUnits,dustDepletion), as none are implemented in cache
             mass = sP.snapshotSubsetP("gas", "%s flux" % lineName, indRange=indRange)
 
             if ergUnits:
