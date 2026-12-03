@@ -243,7 +243,7 @@ def vis_single_galaxy(sP, conf=0, size=None, noSats=False):
 
     class plotConfig:
         plotStyle = "edged"
-        colorbars = False if conf in [0, 4] else True
+        colorbars = True  # False if conf in [0, 4] else True
         fontsize = 34 if conf != 4 else 16
         saveFilename = "galaxy_%s_%d_h%d_conf%d%s.pdf" % (
             sP.simName,
@@ -286,8 +286,7 @@ def vis_gallery_galaxy(sims, conf=0):
         partType = "stars"
         partField = "stellarCompObsFrame"
         valMinMax = None
-        autoLimits = True
-        # autoLimits = [1, 99.5]  # percentiles for auto-scaling of stellar band images
+        autoLimits = [1, 99.5]  # percentiles for auto-scaling of stellar band images
 
     if conf == 2:
         partType = "gas"
@@ -438,9 +437,15 @@ def vis_gallery_clusters(sims):
     sizeType = "pc"
 
     partType = "stars"
-    partField = "stellarCompObsFrame"
-    valMinMax = None
-    autoLimits = [20, 80]  # percs for auto-scaling of stellar images
+
+    if 0:
+        partField = "coldens"
+        ctName = "gray"
+        valMinMax = [24, 25.0]
+    else:
+        partField = "stellarCompObsFrame"
+        valMinMax = None
+        autoLimits = [20, 80]  # percs for auto-scaling of stellar images
 
     # create one panel per cluster (simulations and redshifts vary)
     panels = []

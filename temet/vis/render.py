@@ -497,6 +497,7 @@ def stellar3BandCompositeImage(
 
             for i in range(3):
                 minValLog[i] = np.clip(minValLog[i], maxValLog[i] - 4.0, np.inf)
+                maxValLog[i] = np.clip(maxValLog[i], minValLog[i] + 1e-8, np.inf)
             # print(" auto limits: ", percs, minValLog, maxValLog)
         else:
             minValLog = np.array([-1.7, -1.7, -1.7])
@@ -536,9 +537,6 @@ def stellar3BandCompositeImage(
 
             grid_master[:, :, i] = grid_stretch
             grid_master_u[:, :, i] = grid_stretch * np.uint8(255)
-
-            # print(' grid: ',i,grid_stretch.min(),grid_stretch.max(),\
-            #       grid_master_u[:,:,i].min(),grid_master_u[:,:,i].max())
 
         # saturation adjust
         if 0:

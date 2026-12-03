@@ -747,7 +747,7 @@ def sizes_vs_mstar(sims, sizefac=1.0):
 
             ax.fill_between(xx, reff_low, reff_high, color="#999", alpha=0.2)
 
-            # Allen+25 (https://arxiv.org/abs/2410.16354v1 Table A1) (rest-optical uses F356W for the 5<z<6 redshift bin)
+            # Allen+25 (https://arxiv.org/abs/2410.16354v1 Table A1) (rest-optical uses F356W for the 5<z<6 bin)
             a24_label = r"Allen+25 JWST ($z \sim 5$)"
             xx = np.array([4.5, 8.0, 9.0, 11.0])
             A = 10.0 ** (-0.070)
@@ -948,7 +948,7 @@ def gas_mzr(sims, sizefac=1.0):
 
     def _draw_data(ax, sims):
         # change main y-axis label, and create second y-axis with 12 + log(O/H) units
-        ax.set_ylabel(r"Gas Metallicity $\rm{Z_{gas}}$ [ $\rm{Z_\odot}$ ]")
+        ax.set_ylabel(r"Gas Metallicity $\rm{Z_{gas}}$ [ log $\rm{Z_\odot}$ ]")
 
         if sims[0].redshift < 8.0:
             # create second y-axis
@@ -2103,7 +2103,7 @@ def plotSmallestCellSizes(sims, sizefac=0.8):
     for sim in sims:
         # load smallest cell size
         min_cell_sizes = _smallest_cell_size(sim)
-        min_cell_size = np.min(min_cell_sizes) * 1e3  # kpc -> pc
+        # min_cell_size = np.min(min_cell_sizes) * 1e3  # kpc -> pc
         mean_cell_size = np.mean(min_cell_sizes) * 1e3  # kpc -> pc
 
         # get final stellar mass
@@ -2206,7 +2206,7 @@ def paperPlots(a=False):
         sims_loc.append(simParams("structures", hInd=446076, res=16, variant=v, redshift=6.0, haloInd=0))
         sims_loc.append(simParams("structures", hInd=539722, res=16, variant=v, redshift=5.5, haloInd=0))
 
-        # vis_gallery_galaxy(sims_loc, conf=0)
+        vis_gallery_galaxy(sims_loc, conf=0)
         vis_gallery_galaxy(sims_loc, conf=1)
 
     # fig 5a: sfr vs mstar relation
@@ -2290,15 +2290,20 @@ def paperPlots(a=False):
         phase_diagram(sim, cQuant="vrad")
         phase_diagram(sim, cQuant="rad_rvir")
 
-    # fig 9a - gas metallicity
+    # fig 9: gas mass fraction of ISM gas in different phases, at e.g. z=10 and z=6 (bar plots?)
+    if 0 or a:
+        gas_phase_fractions(sims, frac_type="Mass")
+        gas_phase_fractions(sims, frac_type="Vol")
+
+    # fig 10a - gas metallicity
     if 0 or a:
         gas_mzr(sims)
 
-    # fig 9b - stellar metallicity
+    # fig 10b - stellar metallicity
     if 0 or a:
         stellar_mzr(sims)
 
-    # fig 9c - metallicity vs time evolution
+    # fig 10c - metallicity vs time evolution
     if 0 or a:
         opts = {
             "xlim": [14.1, 5.5],
@@ -2322,11 +2327,11 @@ def paperPlots(a=False):
         ## subhalos_evo.tracks1d(sims, quant='Z_stars_1kpc_masswt', **opts) # aux
         ## subhalos_evo.tracks1d(sims, quant='Z_stars_fof_masswt', **opts) # aux
 
-    # fig 10a - stellar sizes
+    # fig 11a - stellar sizes
     if 0 or a:
         sizes_vs_mstar(sims)
 
-    # fig 10b - stellar size evo
+    # fig 11b - stellar size evo
     if 0 or a:
         opts = {
             "xlim": [14.1, 5.5],
@@ -2345,14 +2350,14 @@ def paperPlots(a=False):
         subhalos_evo.tracks1d(sims, quant="size_stars_log", **opts)
         # subhalos_evo.tracks1d(sims, quant='rhalf_stars_fof', **opts)
 
-    # fig 10c - gas sizes
+    # fig 11c - gas sizes
     if 0 or a:
         size_halpha_vs_mstar(sims)
 
     # fig X: ratio of (stellar/Halpha) size
     # fig X: CII-sizes (e.g. use low-T selection), compare to H-alpha sizes (Ikeda+25, CRISTAL)
 
-    # fig 11: vis of single galaxy, gallery of fields
+    # fig 12: vis of single galaxy, gallery of fields
     if 0:
         # sim = simParams("structures", hInd=23908, res=14, variant="ST14", redshift=5.5, haloInd=0)  # original
         sim = simParams("structures", hInd=23908, res=15, variant="ST15", redshift=5.5, haloInd=0)
@@ -2363,11 +2368,6 @@ def paperPlots(a=False):
         # vis_single_galaxy(sim, noSats=True)
         # vis_single_halo(sim, haloID=0)
         # vis_gallery_manyfields(sim, haloID=0)
-
-    # fig 12: gas mass fraction of ISM gas in different phases, at e.g. z=10 and z=6 (bar plots?)
-    if 0 or a:
-        gas_phase_fractions(sims, frac_type="Mass")
-        gas_phase_fractions(sims, frac_type="Vol")
 
     # fig 13 - smbh vs mhalo and mstar relations
     if 0 or a:
@@ -2486,7 +2486,7 @@ def paperPlots(a=False):
 
         quants = {
             "mstar2_log": [3.8, 7.2],  # [4.0, 8.5],
-            "sfr_100myr": [-5.7, -0.8],  # [-4.5, 1.5],
+            "sfr_100myr": [-4.8, -0.8],  # [-4.5, 1.5],
             "Z_gas_sfrwt": [-3.3, -0.8],  # [-2.6, 0.0],
             "Z_stars": [-3.3, 0.0],
             "rhalf_stars": [-2.7, -0.4],  # [-2.7, 1.5],

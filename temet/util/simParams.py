@@ -955,7 +955,8 @@ class simParams:
 
             self.icsPath = self.basePath + "sims.structures/ICs/output/" + icsStr
             self.arepoPath = self.basePath + "sims.structures/" + dirStr + "/"
-            self.simName = "h%d_L%d_%s" % (self.hInd, self.zoomLevel, self.variant)
+            # self.simName = "h%d_L%d_%s" % (self.hInd, self.zoomLevel, self.variant) # dev
+            self.simName = "h%d_L%d" % (self.hInd, self.zoomLevel)  # papers
 
             if self.haloInd is not None and self.haloInd > 0:
                 self.simName += "abcdefghijklmnopqrstuvwxyz"[self.haloInd % 26]

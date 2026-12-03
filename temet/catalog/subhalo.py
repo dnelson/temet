@@ -166,12 +166,14 @@ def _process_custom_func(sP, op, ptProperty, gc, subhaloID, particles, rr, i0, i
         rhalf = findHalfLightRadius(loc_rad, loc_val, mags=False)
         return rhalf
 
-    if op == "rad80":
+    if op[0:3] == "rad" and op[3:].isdigit():
+        frac = float(op[3:]) / 100.0
+        assert frac > 0 and frac <= 1.0
         loc_val = particles[ptProperty][i0:i1][wValid]
         loc_rad = np.sqrt(rr[wValid])
 
-        r80 = findHalfLightRadius(loc_rad, loc_val, frac=0.8, mags=False)
-        return r80
+        rfrac = findHalfLightRadius(loc_rad, loc_val, frac=frac, mags=False)
+        return rfrac
 
     # ufunc: '3D concentration' C = 5*log(r80/r20), e.g. Rodriguez-Gomez+2019 Eqn 16
     if op == "concentration":
@@ -486,7 +488,14 @@ def subhaloRadialReduction(
     ops_custom = [
         "ufunc",
         "halfrad",
+        "rad5",
+        "rad10",
+        "rad25",
+        "rad50",
+        "rad75",
         "rad80",
+        "rad90",
+        "rad95",
         "dist256",
         "concentration",
         "grid2d_isophot_shape",
@@ -603,7 +612,20 @@ def subhaloRadialReduction(
     # global load of all particles of [ptType] in snapshot
     fieldsLoad = []
 
-    if rad is not None or op in ["halfrad", "rad80", "dist256", "concentration"]:
+    dist_based_ops = [
+        "halfrad",
+        "rad5",
+        "rad10",
+        "rad25",
+        "rad50",
+        "rad75",
+        "rad80",
+        "rad90",
+        "rad95",
+        "dist256",
+        "concentration",
+    ]
+    if rad is not None or op in dist_based_ops:
         fieldsLoad.append("pos")
 
     if ptRestrictions is not None:

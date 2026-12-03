@@ -401,7 +401,7 @@ mgas2.limits = lambda sim, f: [8.0, 11.0] if sim.boxSize > 50000 else [7.0, 10.5
 mgas2.log = True
 
 
-@catalog_field
+@catalog_field(alias="mgas")
 def mgas_tot(sim, field):
     """Galaxy gas mass, total subhalo/subfind value."""
     mass = sim.subhalos("SubhaloMassType")[:, sim.ptNum("gas")]
@@ -414,7 +414,7 @@ mgas_tot.limits = lambda sim, f: [9.0, 11.5] if sim.boxSize > 50000 else [8.0, 1
 mgas_tot.log = True
 
 
-@catalog_field
+@catalog_field(alias="mdm")
 def mdm_tot(sim, field):
     """Galaxy DM mass, total subhalo/subfind value."""
     mass = sim.subhalos("SubhaloMassType")[:, sim.ptNum("dm")]

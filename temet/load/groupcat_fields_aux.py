@@ -544,6 +544,23 @@ size_stars_max.units = lambda sim, f: r"$\rm{pc}$"
 size_stars_max.limits = lambda sim, f: [0.2, 1.6] if sim.redshift < 1 else [-0.4, 1.4]
 size_stars_max.log = True
 
+
+@catalog_field(aliases=["stars_r5", "stars_r10", "stars_r25", "stars_r50", "stars_r75", "stars_r90", "stars_r95"])
+def stars_lagrangian_radii(sim, field):
+    """Stellar 5% Lagrangian radius (enclosing 5% of the total stellar mass)."""
+    acField = "Subhalo_Stars_" + field.split("_")[1].upper()  # e.g. Subhalo_Stars_R5
+
+    rad = sim.auxCat(fields=[acField])[acField]
+    rad = sim.units.codeLengthToPc(rad)
+
+    return rad
+
+
+stars_lagrangian_radii.label = lambda sim, f: r"r$_{\rm %s,\star}$" % f.split("_")[1]
+stars_lagrangian_radii.units = lambda sim, f: r"$\rm{pc}$"
+stars_lagrangian_radii.limits = lambda sim, f: [0.2, 1.6] if sim.redshift < 1 else [-0.4, 1.4]
+stars_lagrangian_radii.log = True
+
 # ---------------------------- auxcat: mass fractions -----------------------------------------------------
 
 

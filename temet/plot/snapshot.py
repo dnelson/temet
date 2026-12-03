@@ -1707,6 +1707,23 @@ def profilesStacked2d(
 
     h2d = mean  # or...
 
+    if 0:
+        if ptProperty == "tff_local":
+            h2d = perc[:, 0, :]  # [10, 25, 75, 90]
+            print("Using 10th percentile for tff_local!")
+
+        if ptProperty == "vrad":
+            p_10 = perc[:, 0, :].flatten()  # [10, 25, 75, 90]
+            p_90 = perc[:, -1, :].flatten()
+            h2d = np.zeros(p_10.size, dtype="float32")
+            h2d.fill(np.nan)
+            w = np.where(mean.flatten() >= 0)[0]
+            h2d[w] = p_90[w]
+            w = np.where(mean.flatten() < 0)[0]
+            h2d[w] = p_10[w]
+            h2d = h2d.reshape(mean.shape)
+            print("Using 10 (inflow) or 90 (outflow) percentiles for vrad!")
+
     im = plt.imshow(
         h2d.T,
         extent=[0, snaps.size, rlim[0], rlim[1]],

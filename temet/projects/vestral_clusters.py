@@ -4,6 +4,9 @@ VESTRAL: stellar clusters paper.
 https://arxiv.org/abs/xxxx.xxxxx
 """
 
+from os import makedirs, path
+
+import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 from mpl_toolkits.axes_grid1 import make_axes_locatable
@@ -25,16 +28,16 @@ mass_label = r"Star Cluster Mass [ log M$_{\odot}$ ]"
 size_label = r"Star Cluster Size $R_{1/2}$ [ pc ]"  # always show tick labels in linear
 age_label = r"Star Cluster Age [ Myr ]"
 
-mass_lim = [1.5, 4.0]  # log msun
-size_lim = [-2.0, 1.4]  # log pc, [-0.5, 1.8] for L15
+mass_lim = [1.5, 5.0]  # log msun
+size_lim = [-2.0, 1.7]  # log pc, [-0.5, 1.8] for L15
 sigma_lim = [0.0, 6.0]  # log msun/pc^2, [0.5, 4.0] for L15
 age_lim = [-0.6, 3.0]  # log Myr
 
-sizeticks_lin = [0.02, 0.05, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0]  # pc
+sizeticks_lin = [0.02, 0.05, 0.1, 0.5, 1.0, 2.0, 5.0, 10, 20, 40]  # pc
 ageticks_lin = [0.25, 1, 2.5, 10, 25, 50, 100, 250, 500, 1000]  # Myr
 
 
-def _starClusterSubhaloIDs(sim, dmfree=False):
+def _starClusterSubhaloIDs(sim, dmfree=True, verbose=False):
     """Define a common rule for which subhalo(s) are identified as star clusters."""
     # all satellites of the first halo with non-zero stellar mass
     halo_id = sim.subhalos("halo_id")
@@ -42,11 +45,12 @@ def _starClusterSubhaloIDs(sim, dmfree=False):
     mstar = sim.subhalos("mstar_tot")
     if dmfree:
         mdm = sim.subhalos("mdm_tot")
+    if verbose:
         mgas = sim.subhalos("mgas_tot")
         rhalf = sim.subhalos("size_stars_pc")  # pc
 
     if dmfree:
-        subhaloIDs = np.where((halo_id == 0) & (cen_flag == 0) & (mstar > 0) & (mdm == 0))[0]
+        subhaloIDs = np.where((halo_id == 0) & (cen_flag == 0) & (mstar > 0) & (mdm < 1e-2 * mstar))[0]
     else:
         subhaloIDs = np.where((halo_id == 0) & (cen_flag == 0) & (mstar > 0))[0]
 
@@ -55,7 +59,7 @@ def _starClusterSubhaloIDs(sim, dmfree=False):
         mstar_range = np.log10([mstar[subhaloIDs].min(), mstar[subhaloIDs].max()])
         detail_str += f" [mstar = {mstar_range[0]:.2f} - {mstar_range[1]:.2f}]"
 
-        if dmfree:
+        if verbose:
             rhalf_range = [rhalf[subhaloIDs].min(), rhalf[subhaloIDs].max()]
             detail_str += f" [rhalf = {rhalf_range[0]:.2f} - {rhalf_range[1]:.2f}]"
 
@@ -76,6 +80,7 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
     # load
     remnant_type = []
     remnant_mass = []
+    remnant_Z = []
 
     for sim in sims:
         if sim.star != 3:
@@ -84,8 +89,10 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
 
         loc_type = sim.stars("remnant_type", haloID=haloID)
         loc_mass = sim.stars("remnant_mass", haloID=haloID)
+        loc_Z = sim.stars("Z_solar", haloID=haloID)
         remnant_type = np.hstack((remnant_type, loc_type))
         remnant_mass = np.hstack((remnant_mass, loc_mass))
+        remnant_Z = np.hstack((remnant_Z, loc_Z))
 
     # type_names = {0: "none", 1: "white dwarf", 2: "neutron star", 3: "black hole"}
     type_names = {1: "white dwarf", 2: "neutron star", 3: "black hole"}
@@ -163,11 +170,29 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
     fig.savefig(saveFilename)
     plt.close(fig)
 
+    # make a plot of remnant mass vs (progenitor) metallicity
+    fig, ax = plt.subplots(figsize=figsize * np.array(sizefac))
+    ax.set_ylabel(r"Progenitor Metallicity [ log Z$_{\odot}$ ]")
+    ax.set_xlabel(r"Remnant Mass [ M$_{\odot}$ ]")
+
+    ax.set_rasterization_zorder(0)  # scatter points are rasterized
+
+    for type_num, type_name in type_names.items():
+        w = np.where(remnant_type == type_num)[0]
+        ax.scatter(remnant_mass[w], np.log10(remnant_Z[w]), label=type_name, alpha=0.7, zorder=-1)
+
+    # legend and finish plot
+    ax.legend(loc="best")
+    fig.savefig("stellar_remnants_metallicity.pdf")
+    plt.close(fig)
+
 
 def star_cluster_histogram(sims, quant, nbins=30, sizefac=1.0):
     """Plot the mass function, or size distribution, of star clusters."""
     # start plot
     fig, ax = plt.subplots(figsize=figsize * np.array(sizefac))
+
+    lw = 3.0 if sizefac == 1 else 2.5
 
     ax.set_ylabel("Number of Star Clusters")
     ax.set_yscale("log")
@@ -190,7 +215,7 @@ def star_cluster_histogram(sims, quant, nbins=30, sizefac=1.0):
     ymax = 0
     vals = []
 
-    for sim in sims:
+    for i, sim in enumerate(sims):
         # make selection
         subIDs = _starClusterSubhaloIDs(sim)
 
@@ -209,7 +234,8 @@ def star_cluster_histogram(sims, quant, nbins=30, sizefac=1.0):
         # label = sim.simName  # while we are studying the res dependence
 
         h = np.histogram(h_quant, bins=nbins, range=xlim)
-        ax.stairs(*h, fill=True, alpha=0.8, label=label)
+        ax.stairs(*h, fill=True, alpha=0.2, label=label, zorder=-(i + 1))
+        ax.stairs(*h, fill=False, alpha=0.9, lw=lw, zorder=-(i + 1))
 
         ymax = max(ymax, h[0].max())
         vals = np.hstack((vals, h_quant))
@@ -217,7 +243,7 @@ def star_cluster_histogram(sims, quant, nbins=30, sizefac=1.0):
     # overplot stack
     h = np.histogram(vals, bins=nbins, range=xlim)
     h = [h[0] / len(sims), h[1]]  # mean
-    lw = 3.0 if sizefac == 1 else 2.5
+
     ax.stairs(*h, fill=False, edgecolor="#000", lw=lw, alpha=0.8, label="Stack")
 
     # overplot evolutionary model applied to stack
@@ -283,11 +309,17 @@ def star_cluster_histogram(sims, quant, nbins=30, sizefac=1.0):
         ax.plot([min_mass, min_mass], yy, color="#444", linestyle="-", alpha=0.8)
 
         # add mass function slope of -2
-        x = np.array([2.7, 3.3])  # np.array(xlim) + [0.1, -0.1]
-        y = 10 ** (x * -2.0)
+        x = np.array([3.2, 3.8])  # np.array(xlim) + [0.1, -0.1]
+        y = (10**x) ** (-2.0)
+        y *= ymax / y[0] * 0.7  # * 1.2  # shift to match the top of the stacked histogram
+        ax.plot(x, y, "--", color="#000", alpha=0.8)
+        ax.text(x[0] + 0.1, 5e1, r"$dN/dM \propto M^{-2}$", rotation=-60, color="#000", alpha=0.8)
 
-        y *= ymax / y[0]  # * 1.2  # shift to match the top of the stacked histogram
-        ax.plot(x, y, "--", color="#000", alpha=0.8, label=r"$dN/dM \propto M^{-2}$")
+        x = np.array([3.2, 4.1])
+        y = (10**x) ** (-1.0)
+        y *= ymax / y[0] * 0.7  # * 1.2  # shift to match the top of the stacked histogram
+        ax.plot(x, y, "--", color="#000", alpha=0.8)
+        ax.text(x[0] + 0.31, 1e2, r"$dN/dM \propto M^{-1}$", rotation=-42, color="#000", alpha=0.8)
 
     if quant == "size":
         # mark gravitational softening length
@@ -337,9 +369,124 @@ def star_cluster_histogram(sims, quant, nbins=30, sizefac=1.0):
         ax.set_xticklabels(ageticks_lin)
         legend_loc = "upper left"
 
-    ax.legend(loc=legend_loc)
+    legend = ax.legend(loc=legend_loc)
+    for handle in legend.legend_handles:
+        handle.set_alpha(1.0)
+        # handle.set_linewidth(lw)
 
     fig.savefig(f"star_cluster_histo_{quant}.pdf")
+    plt.close(fig)
+
+
+def star_cluster_histogram_convergence(sims, quant, nbins=30, res=None, sizefac=0.8):
+    """Plot the mass function, or size distribution, of star clusters."""
+    if res is None:
+        res = [16, 15, 14]
+
+    lw = 3.0 if sizefac == 1 else 2.0
+
+    # start plot
+    fig, ax = plt.subplots(figsize=figsize * np.array(sizefac))
+
+    ax.set_ylabel("Number of Star Clusters")
+    ax.set_yscale("log")
+
+    if quant == "mass":
+        xlim = mass_lim
+        xlabel = mass_label
+
+    if quant == "size":
+        xlim = size_lim
+        xlabel = size_label
+
+    if quant == "age":
+        xlim = age_lim
+        xlabel = age_label
+
+    ax.set_xlabel(xlabel)
+    ax.set_xlim(xlim)
+
+    ymax = 0
+
+    # loop over resolution levels
+    for i, r in enumerate(res):
+        vals = []
+
+        # loop over simulations
+        for j, sim0 in enumerate(sims):
+            # set resolution
+            sim = simParams(sim0.run, hInd=sim0.hInd, res=r, variant=sim0.variant, redshift=sim0.redshift)
+
+            # make selection
+            subIDs = _starClusterSubhaloIDs(sim)
+
+            # histogram quantity
+            if quant == "mass":
+                mstar = sim.subhalos("mstar_tot")
+                h_quant = np.log10(mstar[subIDs])
+            if quant == "size":
+                rhalf = sim.subhalos("size_stars_pc")  # pc
+                h_quant = np.log10(rhalf[subIDs])
+            if quant == "age":
+                age = sim.subhalos("stellarage_myr")
+                h_quant = np.log10(age[subIDs])
+
+            label = f"h{sim.hInd}" if i == 0 else ""
+
+            h = np.histogram(h_quant, bins=nbins, range=xlim)
+            # ax.stairs(*h, fill=True, alpha=0.2, label=label, zorder=-(i + 1))
+            ax.stairs(*h, fill=False, alpha=0.7, lw=lw, ls=linestyles[i], label=label, zorder=-(j + 1))
+
+            ymax = max(ymax, h[0].max())
+            vals = np.hstack((vals, h_quant))
+
+        # overplot stack
+        h = np.histogram(vals, bins=nbins, range=xlim)
+        h = [h[0] / len(sims), h[1]]  # mean
+
+        ax.stairs(*h, fill=False, edgecolor="#000", lw=lw + 1, ls=linestyles[i], alpha=1.0, label=f"L{r}")
+
+    # overplot resolution lines
+    legend_loc = "upper right"
+    ax.set_ylim([0.8, ymax * 1.2])
+    ylim = ax.get_ylim()
+    yy = [ylim[1] / 1.5, ylim[1]]
+
+    # custom plot behaviors
+    sim = sims[-1]
+
+    if quant == "mass":
+        # plot subfind limit
+        for i, r in enumerate(res):
+            sim = simParams(sim.run, hInd=sim.hInd, res=r, variant=sim.variant, redshift=sim.redshift)
+
+            min_mass = np.log10(20 * sim.units.codeMassToMsun(sim.targetGasMass))
+            ax.plot([min_mass, min_mass], yy, color="#444", linestyle=linestyles[i], alpha=0.8)
+
+    if quant == "size":
+        # mark gravitational softening length
+        for i, r in enumerate(res):
+            sim = simParams(sim.run, hInd=sim.hInd, res=r, variant=sim.variant, redshift=sim.redshift)
+
+            assert sim.params["SofteningTypeOfPartType4"] == 1  # otherwise unexpected
+            grav_soft_code = sim.params["SofteningComovingType1"]
+            xx = np.log10(sim.units.codeLengthToPc(grav_soft_code))
+            ax.plot([xx, xx], yy, color="#555", linestyle=linestyles[i], alpha=0.8)
+
+            # add another higher redshift (earliest where clusters really form)
+            scalefac = 1 / (1 + 14.0)
+            xx = np.log10(sim.units.codeLengthToComovingKpc(grav_soft_code) * 1000 * scalefac)
+            ax.plot([xx, xx], yy, color="#555", linestyle=linestyles[i], alpha=0.8)
+
+        # set custom ticks
+        # tick_vals = [0.02] + sizeticks_lin + [20.0]
+        sizeticks_log = np.log10(sizeticks_lin)
+        ax.set_xticks(sizeticks_log)
+        ax.set_xticklabels(sizeticks_lin)
+
+    ax.legend(loc=legend_loc)
+
+    fig.savefig(f"star_cluster_histo_{quant}_res.pdf")
     plt.close(fig)
 
 
@@ -349,7 +496,7 @@ def _plot_evolved_properties(ax, sims, **kwargs):
     ylim = ax.get_ylim()
 
     # loop over simulations
-    for sim in sims:
+    for i, sim in enumerate(sims):
         # load
         subIDs = _starClusterSubhaloIDs(sim)
 
@@ -378,9 +525,14 @@ def _plot_evolved_properties(ax, sims, **kwargs):
             yval = np.log10(sigma_evo)
 
         # plot with custom style
-        marker_loc = {"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -11}
+        marker_loc = {"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -10 - (i + 1)}
 
         (l,) = ax.plot(xval, yval, ls="none", marker="o", **marker_loc)
+
+        # for x, y in zip(xval, yval):
+        #    # randomize zorder (only works if we plot each point individually, not as a single call)
+        #    marker_loc["zorder"] = -10 - np.random.uniform(1, 2)
+        #    (l,) = ax.plot(x, y, ls="none", marker="o", **marker_loc)
 
         # fit line to x,y using np.polyfit
         if "Mass" in ax.get_xlabel() and "Size" in ax.get_ylabel():
@@ -486,7 +638,7 @@ def size_vs_mass(sims: list[simParams], sizefac=1.0) -> None:
         tracks=False,
         sizefac=sizefac,
         # markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.5, "zorder": -11},  # rasterize for zorder<-10
-        markerstyle={"ms": 5.0, "fillstyle": "none", "mew": 1.5, "alpha": 0.3, "zorder": -11},
+        markerstyle={"ms": 5.0, "fillstyle": "none", "mew": 1.5, "alpha": 0.5, "zorder": "rev"},  # random"},
         legend="simple",
         legend_locs=["upper left", "lower right"],
         legend_ncols=[1, 1],
@@ -501,7 +653,7 @@ def sigma_star_galaxies(sims: list[simParams]) -> None:
     yQuant = "surfdens_stars"
     xQuant = "mstar2_log"
 
-    ylim = [5.5, 13.5]  # log msun/kpc^2
+    ylim = [5.0, 14.0]  # log msun/kpc^2
     xlim = [4.5, 9.0]  # log mstar
 
     def _draw_data(ax, sims):
@@ -533,7 +685,7 @@ def sigma_star_galaxies(sims: list[simParams]) -> None:
         tracks=True,
         sizefac=0.8,
         legend="simple",
-        legend_locs=["upper right", "upper left"],
+        legend_locs=["upper left", "upper right"],
         legend_ncols=[1, 2],
         f_pre=_draw_data,
         f_selection=_zoomSubhaloIDsToPlot,
@@ -640,6 +792,9 @@ def cfe_galaxies(sims: list[simParams], dt=10, xQuant="mstar2_log", cfr=False) -
     if xQuant in ["sfr_10myr", "sfr_100myr"]:
         xlim = [-5.5, 0.0]
         legend_ncols = [2, 2]
+    if xQuant in ["Z_stars"]:
+        xlim = [-4.0, 0.0]
+        legend_ncols = [1, 1]
     if "surfdens" in xQuant:
         xlim = [-4.0, 4.0]  # log msun/yr/kpc^2
         ylim = [1e-2, 1.0]
@@ -790,7 +945,7 @@ def sigma_star_vs_mass_clusters(sims: list[simParams]) -> None:
         tracks=False,
         sizefac=0.8,
         # markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -11},  # rasterize for zorder<-10
-        markerstyle={"ms": 5.0, "fillstyle": "none", "mew": 1.5, "alpha": 0.3, "zorder": -11},
+        markerstyle={"ms": 5.0, "fillstyle": "none", "mew": 1.5, "alpha": 0.3, "zorder": "rev"},
         legend="simple",
         legend_locs=["upper left", "upper right"],
         legend_ncols=[1, 1],
@@ -904,10 +1059,10 @@ def sigma_star_vs_size_clusters(sims: list[simParams]) -> None:
         tracks=False,
         sizefac=1.0,
         # markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -11},  # rasterize for zorder<-10
-        markerstyle={"ms": 5.0, "fillstyle": "none", "mew": 1.5, "alpha": 0.3, "zorder": -11},
+        markerstyle={"ms": 5.0, "fillstyle": "none", "mew": 1.5, "alpha": 0.3, "zorder": "rev"},
         legend="simple",
-        legend_locs=["lower left", "upper left"],
-        legend_ncols=[1, 2],
+        legend_locs=["lower left", "upper right"],
+        legend_ncols=[1, 1],
         f_pre=_f_pre,
         f_post=_plot_evolved_properties,
         f_selection=_starClusterSubhaloIDs,
@@ -941,7 +1096,7 @@ def gasfrac_vs_age_clusters(sims: list[simParams]) -> None:
         # plot running median including fgas == 0 values
         y[np.isnan(y)] = ylim[0] + 0.1
         w = np.where(x < np.log10(10))[0]  # filter out points that are moved for visibility
-        xm, ym, _, pm = running_median(x[w], y[w], binSize=0.1, percs=[16, 50, 84])
+        xm, ym, _, pm = running_median(x[w], y[w], binSize=0.2, percs=[16, 50, 84])
 
         ax.fill_between(xm, pm[0, :], pm[-1, :], color="#555", alpha=0.1)
         ax.plot(xm, ym, "--", color="#555", alpha=0.8)
@@ -955,9 +1110,9 @@ def gasfrac_vs_age_clusters(sims: list[simParams]) -> None:
         vs_sim=None,
         parents=False,
         tracks=False,
-        median=True,
+        median=0.33,
         sizefac=0.8,
-        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -11},  # rasterize for zorder<-10
+        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": "rev"},
         legend="simple",
         legend_locs=["upper left", "upper right"],
         legend_ncols=[1, 1],
@@ -1058,7 +1213,7 @@ def age_spread_clusters(sims: list[simParams]) -> None:
         parents=False,
         tracks=False,
         sizefac=0.8,
-        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -11},  # rasterize for zorder<-10
+        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": "rev"},  # rasterize for zorder<-10
         legend="simple",
         # legend_locs=["upper left", "upper right"],
         # legend_ncols=[1, 1],
@@ -1114,7 +1269,7 @@ def age_vs_tcross_clusters(sims: list[simParams]) -> None:
         parents=False,
         tracks=False,
         sizefac=0.8,
-        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -11},  # rasterize for zorder<-10
+        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": "rev"},  # rasterize for zorder<-10
         legend="simple",
         legend_locs=["upper left", "upper left"],
         legend_ncols=[2, 2],
@@ -1187,7 +1342,7 @@ def most_massive_stars(sims: list[simParams]) -> None:
         median=True,
         tracks=False,
         sizefac=0.8,
-        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": -11},  # rasterize for zorder<-10
+        markerstyle={"ms": 6.0, "fillstyle": "full", "alpha": 0.8, "zorder": "rev"},
         legend="simple",
         # legend_locs=["lower right", "upper left"],
         # legend_ncols=[1, 1],
@@ -1361,7 +1516,7 @@ def size_mass_evo_clusters(color=None):
         # set custom ticks and tick labels
         ax.set_ylabel(size_label)
         sizeticks_log = np.log10(sizeticks_lin)
-        ww = np.where((sizeticks_log > ax.get_ylim()[0]) & (sizeticks_log < ax.get_ylim()[1]))[0]
+        ww = np.where((sizeticks_log >= ax.get_ylim()[0]) & (sizeticks_log <= ax.get_ylim()[1]))[0]
         ax.set_yticks(sizeticks_log[ww])
         ax.set_yticklabels(np.array(sizeticks_lin)[ww])
 
@@ -1462,13 +1617,13 @@ def size_mass_evo_clusters(color=None):
     def _f_pre_size(ax, sims):
         ax.set_ylabel(size_label)
         sizeticks_log = np.log10(sizeticks_lin)
-        ww = np.where((sizeticks_log > ax.get_ylim()[0]) & (sizeticks_log < ax.get_ylim()[1]))[0]
+        ww = np.where((sizeticks_log >= ax.get_ylim()[0]) & (sizeticks_log <= ax.get_ylim()[1]))[0]
         ax.set_yticks(sizeticks_log[ww])
         ax.set_yticklabels(np.array(sizeticks_lin)[ww])
 
     opts_size = {
         "xlim": redshift_lim,
-        "ylim": opts["ylim"],
+        "ylim": [-1.7, 1.0],
         "parents": False,
         "smooth": False,
         "f_pre": _f_pre_size,
@@ -1477,6 +1632,11 @@ def size_mass_evo_clusters(color=None):
     }
 
     subhalos_evo.tracks1d([sim], quant=opts["yquant"], **opts_size)
+
+    for lagrangian_radius in ["r5", "r10", "r25", "r75", "r90", "r95"]:  # "r50"
+        quant = "stars_" + lagrangian_radius
+        opts_size["smooth_custom"] = True
+        subhalos_evo.tracks1d([sim], quant=quant, **opts_size)
 
     # also 1D evo tracks: surface density
     opts_surfdens = {
@@ -1622,6 +1782,36 @@ def vis_evo_clusters(partField="radvel"):
     renderSingleHalo(panels, plotConfig, locals(), skipExisting=True)
 
 
+def stellar_remnant_postprocessing_catalog(sim):
+    """Compute remnant masses and types for all PartType4 and save."""
+    savePath = f"{sim.postPath}/StellarRemnants"
+    print(savePath)
+    if not path.exists(savePath):
+        makedirs(savePath, exist_ok=True)
+
+    for snap in sim.validSnapList()[::-1]:
+        sim.setSnap(snap)
+        saveFilename = f"{savePath}/StellarRemnants_{snap:03d}.hdf5"
+
+        print(saveFilename)
+        if path.exists(saveFilename):
+            print(" skip")
+            continue
+
+        if sim.numPart.stars == 0:
+            continue
+
+        loc_type = sim.stars("remnant_type")
+        loc_mass = sim.stars("remnant_mass")
+
+        with h5py.File(saveFilename, "w") as f:
+            f["RemnantType"] = loc_type
+            f["RemnantMass"] = loc_mass
+            desc = "Stellar remnant type (-1=still star or non-solo particle; 0=none, 1=WD, 2=NS, 3=BH)"
+            f["RemnantType"].attrs["description"] = desc
+            f["RemnantMass"].attrs["description"] = "Stellar remnant mass in Msun (0 if not a remnant)"
+
+
 # -------------------------------------------------------------------------------------------------
 
 
@@ -1640,15 +1830,25 @@ def paperPlots(a=False):
     sims = []
     # sims.append(simParams("structures", hInd=1958, res=14, variant="ST15", redshift=5.5))
     # sims.append(simParams("structures", hInd=5072, res=14, variant="ST15", redshift=5.5))
+
+    # use L16 runs at high-z
     sims.append(simParams("structures", hInd=15581, res=16, variant="ST15", redshift=10.3))
-    # sims.append(simParams("structures", hInd=23908, res=14, variant="ST15", redshift=5.5))
+    sims.append(simParams("structures", hInd=23908, res=16, variant="ST15", redshift=12.1))
     sims.append(simParams("structures", hInd=31619, res=16, variant="ST15", redshift=10.3))
     sims.append(simParams("structures", hInd=73172, res=16, variant="ST15", redshift=9.0))
+
+    # could use L15 runs at z=5.5 (too complex with resolution dependence)
+    # sims.append(simParams("structures", hInd=15581, res=15, variant="ST15", redshift=5.5))
+    # sims.append(simParams("structures", hInd=23908, res=15, variant="ST15", redshift=5.5))
+    # sims.append(simParams("structures", hInd=31619, res=15, variant="ST15", redshift=5.5))
+    # sims.append(simParams("structures", hInd=73172, res=15, variant="ST15", redshift=5.5))
+
+    # complete L16 runs
     sims.append(simParams("structures", hInd=219612, res=16, variant="ST15", redshift=5.5))
     sims.append(simParams("structures", hInd=311384, res=16, variant="ST15", redshift=5.5))
     sims.append(simParams("structures", hInd=446076, res=16, variant="ST15", redshift=5.5))
     sims.append(simParams("structures", hInd=539722, res=16, variant="ST15", redshift=5.5))
-    sims.append(simParams("structures", hInd=844537, res=16, variant="ST15", redshift=5.5))
+    # sims.append(simParams("structures", hInd=844537, res=16, variant="ST15", redshift=5.5)) # no clusters
 
     # info only: check existence of high-mass clusters
     if 0:
@@ -1666,7 +1866,7 @@ def paperPlots(a=False):
 
     # fig 1: single large galaxy image
     if 0:
-        # sim = simParams("structures", hInd=23908, res=14, variant="ST14", redshift=5.5, haloInd=0)  # original
+        # sim = simParams("structures", hInd=23908, res=14, variant="ST15", redshift=5.5, haloInd=0)  # original
         sim = simParams("structures", hInd=15581, res=15, variant="ST15", redshift=6.1, haloInd=0)
         # sim = simParams("structures", hInd=219612, res=16, variant="ST15", redshift=5.5, haloInd=0)  # 6.1
         vis_single_galaxy(sim)
@@ -1691,7 +1891,7 @@ def paperPlots(a=False):
         sims = []
 
         if 0:
-            sim = simParams("structures", hInd=311384, res=16, variant="ST15", redshift=5.5)
+            sim = simParams("structures", hInd=219612, res=16, variant="ST15", redshift=7.2)
 
             mstar = sim.subhalos("mstar_tot")
             halo_id = sim.subhalos("halo_id")
@@ -1699,6 +1899,8 @@ def paperPlots(a=False):
             # subIDs = np.where((mstar > 1e3) & (rhalf < 0.9) & (rhalf > 0.1) & (halo_id == 0))[0]
             subIDs = np.where((mstar > 1e3) & (rhalf > 1.1) & (halo_id == 0))[0]
             print(subIDs)
+
+            subIDs = subIDs[np.argsort(mstar[subIDs])[::-1]]  # descending stellar mass
 
             for i, subID in enumerate(subIDs[:12]):  # limit to twelve clusters
                 sim_loc = sim.copy()
@@ -1714,12 +1916,12 @@ def paperPlots(a=False):
             sims.append(simParams("structures", hInd=23908, res=16, variant="ST15", redshift=15.0, subhaloInd=3))
             sims.append(simParams("structures", hInd=446076, res=16, variant="ST15", redshift=5.5, subhaloInd=1))
             sims.append(simParams("structures", hInd=446076, res=16, variant="ST15", redshift=5.5, subhaloInd=13))
-            sims.append(simParams("structures", hInd=311384, res=16, variant="ST15", redshift=5.5, subhaloInd=200))
+            sims.append(simParams("structures", hInd=31619, res=16, variant="ST15", redshift=10.4, subhaloInd=102))
             sims.append(simParams("structures", hInd=219612, res=16, variant="ST15", redshift=6.0, subhaloInd=113))
             sims.append(simParams("structures", hInd=539722, res=16, variant="ST15", redshift=5.8, subhaloInd=45))
             sims.append(simParams("structures", hInd=219612, res=16, variant="ST15", redshift=6.0, subhaloInd=12))
-            sims.append(simParams("structures", hInd=219612, res=16, variant="ST15", redshift=6.5, subhaloInd=29))
-            sims.append(simParams("structures", hInd=311384, res=16, variant="ST15", redshift=5.5, subhaloInd=90))
+            sims.append(simParams("structures", hInd=219612, res=16, variant="ST15", redshift=7.2, subhaloInd=28))
+            sims.append(simParams("structures", hInd=219612, res=16, variant="ST15", redshift=8.0, subhaloInd=7))
 
         vis_gallery_clusters(sims)
 
@@ -1800,17 +2002,17 @@ def paperPlots(a=False):
         sims = [simParams("structures", hInd=311384, res=16, variant="ST15", redshift=5.5)]
 
         for sim in sims:
-            snapshot.profilesStacked2d(
-                sim,
-                ptType="gas",
-                ptProperty="numdens",
-                clim=[-2.0, 3.0],
-                clog=True,
-                scope="global",
-                ctName="magma",
-                rlim=[-2.0, 1.0],
-                **opts,
-            )
+            # snapshot.profilesStacked2d(
+            #    sim,
+            #    ptType="gas",
+            #    ptProperty="numdens",
+            #    clim=[-2.0, 3.0],
+            #    clog=True,
+            #    scope="global",
+            #    ctName="magma",
+            #    rlim=[-2.0, 1.0],
+            #    **opts,
+            # )
 
             snapshot.profilesStacked2d(
                 sim,
@@ -1843,6 +2045,7 @@ def paperPlots(a=False):
         cfe_galaxies(sims, dt=10, xQuant="sfr_10myr")
         cfe_galaxies(sims, dt=10, xQuant="sfr_surfdens_10myr")
 
+        # cfe_galaxies(sims, dt=10, xQuant="Z_stars")
         # cfe_galaxies(sims, dt=10, xQuant="mstar2_log", cfr=True)
         # cfe_galaxies(sims, dt=10, xQuant="sfr_10myr", cfr=True)
 
@@ -1920,6 +2123,11 @@ def paperPlots(a=False):
             f_post=_draw_vesc,
             saveFilename="test.pdf",
         )
+
+    # appendix: resolution convergence
+    if 0:
+        star_cluster_histogram_convergence(sims, quant="mass")
+        star_cluster_histogram_convergence(sims, quant="size")
 
     # fig todo: quantitative assessment of reason for formation (e.g. self-grav instability, compression, ...)
 

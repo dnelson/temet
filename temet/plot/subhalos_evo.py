@@ -33,7 +33,8 @@ def _add_legends(ax, hInds, res, variants, colors, lineplot=False):
         if len(res) > 1 and len(variants) == 1:
             for i, r in enumerate(res):
                 handles.append(plt.Line2D([0], [0], color=colors[i], ls=linestyles[0]))
-                labels.append("h%d_L%d_%s" % (hInds[0], r, variants[0]))
+                # labels.append("h%d_L%d_%s" % (hInds[0], r, variants[0]))
+                labels.append("h%d_L%d" % (hInds[0], r))
         if len(res) > 1 and len(variants) > 1:
             for i, r in enumerate(res):
                 handles.append(plt.Line2D([0], [0], color=colors[i], ls="-"))
@@ -68,7 +69,10 @@ def _add_legends(ax, hInds, res, variants, colors, lineplot=False):
                 ms -= 6
 
             handles.append(plt.Line2D([0], [0], color="black", lw=0, marker=marker, ms=ms))
-            labels.append("L%d_%s" % (r, variant))
+            if len(variants) == 1:
+                labels.append("L%d" % r)
+            else:
+                labels.append("L%d_%s" % (r, variant))
 
     legend2 = ax.legend(handles, labels, loc=locs[1], ncols=np.min([2, len(variants)]))
     ax.add_artist(legend2)
@@ -168,7 +172,7 @@ def scatter2d(
       vs_sim: if not None, then the name of another simulation to compare against e.g. "TNG50-1".
       tracks: if True, plot tracks of individual galaxies. If False, only plot final redshift values.
         if 'all', then show all snapshots (not the default dz=0.2 spacing). If a float, use this as dz.
-      median: if True, plot the running median of the full collection of zoom points.
+      median: if True, plot the running median of the full collection of zoom points. If float, specifies binsize.
       parents: if True, plot the original halos from the parent box for comparison.
       legend : either 'dev' (default),  'simple', or 'none', to determine how legend(s) are shown.
       legend_locs: if not None, a list of two strings indicating the locations of the two legends.
@@ -243,7 +247,10 @@ def scatter2d(
         parent_cen = sim_parent_relation.subhalos("cen_flag")
         w = np.where(parent_cen == 1)
 
-        xm, ym, _, pm = running_median(parent_xvals[w], parent_yvals[w], binSize=0.05, percs=[5, 16, 50, 84, 95])
+        binsize = 0.05
+        if isinstance(median, float):
+            binsize = median
+        xm, ym, _, pm = running_median(parent_xvals[w], parent_yvals[w], binSize=binsize, percs=[5, 16, 50, 84, 95])
 
         # mass threshold
         if "mhalo" in xQuant:
@@ -360,10 +367,11 @@ def scatter2d(
             marker = markers[variants.index(sim.variant) % len(markers)]
 
             # automatic marker style: size set by resolution
-            marker_loc = markerstyle
-
             if markerstyle is None:
-                ms_loc = 19  # (sim.res - 10) * 2.5 + 4
+                ms_loc = 19  #
+                if len(res) >= 3:
+                    # resolution convergence study
+                    ms_loc = (sim.res - 10) * 2.5 + 4
                 if sizefac < 1:
                     ms_loc -= 6
                 # lw_loc = sim.res - 10
@@ -374,6 +382,17 @@ def scatter2d(
                     marker_loc["fillstyle"] = "none"
                     marker_loc["markeredgewidth"] = 2
                     marker_loc["ms"] = ms_loc - 4
+            else:
+                marker_loc = dict(markerstyle)
+
+            if "zorder" in marker_loc and marker_loc["zorder"] == "rev":
+                # rasterize, and reverse order (first sim i.e. most massive is on top)
+                marker_loc["zorder"] = -10 - (_i + 1)
+            if "zorder" in marker_loc and marker_loc["zorder"] == "random":
+                # rasterize, and randomize (unbiased with respect to which sim they came from)
+                marker_loc["zorder"] = -10 - rng.uniform(1, 2)
+            #    # this doesn't work, only gives a single zorder to the whole pointset, would have to
+            #      combine across the sims first, then randomly shuffle (or use individual plot calls)
 
             clip = False if marker_lim else True
 
@@ -468,7 +487,7 @@ def scatter2d(
                     r, g, b = to_rgb(l.get_color())
                     xy_c = [[r, g, b, a] for a in alpha]
 
-                ax.scatter(x_track, y_track, marker=marker, color=xy_c, alpha=alpha)  # , zorder=10)
+                ax.scatter(x_track, y_track, marker=marker, color=xy_c, alpha=alpha)
 
                 # plot as line
                 # points = np.vstack((x_track, y_track)).T.reshape(-1, 1, 2)
@@ -485,7 +504,10 @@ def scatter2d(
 
     # running median of all zoom points?
     if median:
-        xm, ym, _, pm = running_median(np.array(x), np.array(y), binSize=0.25, percs=[16, 50, 84])
+        binsize = 0.25
+        if isinstance(median, float):
+            binsize = median
+        xm, ym, _, pm = running_median(np.array(x), np.array(y), binSize=binsize, percs=[16, 50, 84])
 
         ax.fill_between(xm, pm[0, :], pm[-1, :], color="#555", alpha=0.2)
         ax.plot(xm, ym, color="#555", lw=lw, alpha=0.8)
@@ -835,9 +857,6 @@ def tracks1d(
                     # overplot 1 Myr and 10 Myr
                     ax.plot(sfh["z"][w], sfh["mass_or_sfr"][w], ls=linestyle, lw=lw_loc, color=c, alpha=0.7)
                     ax.plot(sfh_10["z"][w_10], sfh_10["mass_or_sfr"][w_10], ls=linestyle, lw=lw_loc, color=c, alpha=1.0)
-                # elif len(hInds) > 1 and sims[0].redshift > 9.0:
-                #    # plot only 10 Myr
-                #    ax.plot(sfh_10["z"][w_10], sfh_10["mass_or_sfr"][w_10], ls=linestyle, lw=lw_loc, color=c, alpha=1.0)
                 else:
                     ax.plot(sfh["z"][w], sfh["mass_or_sfr"][w], ls=linestyle, lw=lw_loc, color=c, alpha=alpha)
 

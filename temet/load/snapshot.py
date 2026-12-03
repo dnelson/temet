@@ -271,7 +271,8 @@ def snapConfigVars(sP):
 
 def snapParameterVars(sP):
     """Load param.txt flags and values as stored in the /Parameters/ group of modern snapshots."""
-    file = snapPath(sP.simPath, sP.snap, chunkNum=0, subbox=sP.subbox)
+    snap = sP.snap if sP.snap is not None else 0
+    file = snapPath(sP.simPath, snap, chunkNum=0, subbox=sP.subbox)
 
     with h5py.File(file, "r") as f:
         if "Parameters" in f:
