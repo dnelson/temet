@@ -2457,6 +2457,139 @@ stellar_remnant.limits = lambda sim, pt, f: [-1, 4] if f.endswith("_type") else 
 stellar_remnant.log = False
 
 
+def _senv_remnant_interpolator(path, log_z=True, log_m=False):
+    """Create a bi-linear interpolator for the SEVN remnant table.
+
+    Args:
+      path (str)  : path to the remnant table file.
+      log_z : interpolate in log10(Z) (recommended: Z spans 1e-11 to 0.03).
+      log_m : interpolate in log10(Mzams) instead of linear.
+
+    Returns:
+      f: a function that takes Z and Mzams as arguments and returns a tuple of (remnant_type, remnant_mass).
+    """
+    # columns: Z, Mzams, Mrem, type, (SN label skipped), Mremcl; header starts with '#'
+    d = np.loadtxt(path, usecols=(0, 1, 2, 3, 5))  # skip strings
+    zg, mg = np.unique(d[:, 0]), np.unique(d[:, 1])
+
+    iz = np.searchsorted(zg, d[:, 0])
+    im = np.searchsorted(mg, d[:, 1])
+    mval = d[:, 2]  # change to d[:, 4] if we want the mass before neutrino loses
+    typ = np.empty((len(zg), len(mg)), dtype=int)
+    mas = np.empty((len(zg), len(mg)))
+    typ[iz, im] = d[:, 3].astype(int)
+    mas[iz, im] = np.where(mval == -99, np.nan, mval)
+
+    fz = np.log10 if log_z else (lambda a: a)
+    fm = np.log10 if log_m else (lambda a: a)
+    xg, yg = fz(zg), fm(mg)
+
+    def f(Z, Mzams, extrapolate=True):
+        """The interpolator function.
+
+        Args:
+          Z: scalars or numpy arrays (broadcast together).
+          Mzams: scalars or numpy arrays (broadcast together).
+          extrapolate: if True, type taken from the nearest edge/corner of the table, and
+            mass extrapolated linearly where all 4 edge-cell corners share that type,
+            otherwise held at the edge value.
+        """
+        # Tie-break order for the class vote (PISN last, so a tie prefers a real remnant).
+        classes = np.array([2, 3, 4, 5, 6, -1])
+
+        Z, M = np.broadcast_arrays(np.asarray(Z, float), np.asarray(Mzams, float))
+        x, y = fz(Z), fm(M)
+        out = (x < xg[0]) | (x > xg[-1]) | (y < yg[0]) | (y > yg[-1])
+        if np.any(out) and not extrapolate:
+            raise ValueError("(Z, Mzams) outside tabulated range; use extrapolate=True")
+        xc, yc = np.clip(x, xg[0], xg[-1]), np.clip(y, yg[0], yg[-1])
+        i = np.clip(np.searchsorted(xg, xc, side="right") - 1, 0, len(xg) - 2)
+        j = np.clip(np.searchsorted(yg, yc, side="right") - 1, 0, len(yg) - 2)
+
+        def weights(xx, yy):
+            tx = (xx - xg[i]) / (xg[i + 1] - xg[i])
+            ty = (yy - yg[j]) / (yg[j + 1] - yg[j])
+            return np.stack([(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty])
+
+        w = weights(xc, yc)  # clamped: all weights in [0, 1]
+        offs = [(0, 0), (1, 0), (0, 1), (1, 1)]
+        t = np.stack([typ[i + a, j + b] for a, b in offs])
+        m = np.stack([mas[i + a, j + b] for a, b in offs])
+
+        # 1) type: weighted vote of the 4 corners
+        votes = np.stack([(w * (t == c)).sum(0) for c in classes])
+        best = classes[np.argmax(votes, axis=0)]
+
+        # 2) mass: bilinear using only corners of the winning type (renormalised)
+        same = t == best
+        ws = w * same
+
+        with np.errstate(invalid="ignore", divide="ignore"):
+            # Handle the case where all weights are zero
+            mass = np.nansum(ws * m, axis=0) / np.where(np.isnan(m), 0, ws).sum(0)
+            if extrapolate and np.any(out):
+                # linear extrapolation using unclamped weights (can be negative)
+                wu = weights(x, y)
+                mu = (wu * m).sum(0)
+                use = out & same.all(0) & (mu > 0)
+                mass = np.where(use, mu, mass)
+
+        mass = np.where(best == -1, np.nan, mass)
+        return (best[()], mass[()])
+
+    return f
+
+
+@snap_field(aliases=["remnant_type_sevn", "remnant_mass_sevn"])
+def stellar_remnant_sevn(sim, partType, field, args):
+    """Stellar remnant type, using the SEVN-based table. VESTRAL model.
+    (-1=still star (single or low-mass pop), 0=no remnant, 2/3=white dwarf, 4/5=neutron star, 6=black hole)."""
+    assert sim.star == 3  # VESTRAL solo star method only (could be generalized to non-solo)
+
+    AgeAtNextDeath = sim.snapshotSubset(partType, "AgeAtNextDeath", **args)
+    InitialSoloMass = sim.snapshotSubset(partType, "InitialSoloMass", **args)
+    Mini_Msun = sim.units.codeMassToMsun(InitialSoloMass)
+
+    # load PARSEC tables
+    from ..util.extern import tables_path
+
+    path = tables_path + "parsec/sevn_remnants.txt"
+
+    f_remnant = _senv_remnant_interpolator(path)
+
+    # this is "InitialMetallicity" (does not evolve with time for PT4)
+    Metallicity = sim.snapshotSubset(partType, "Metallicity", **args)
+
+    # allocate
+    remnant_type = np.zeros(AgeAtNextDeath.size, dtype="int8")
+    remnant_type -= 1
+
+    remnant_mass = np.zeros(AgeAtNextDeath.size, dtype="float32")
+    remnant_mass.fill(np.nan)
+
+    # consider only stars past end-of-life
+    w_remnants = np.where(np.isinf(AgeAtNextDeath) & (Mini_Msun > 0))
+
+    remnant_type[w_remnants], remnant_mass[w_remnants] = f_remnant(Metallicity[w_remnants], Mini_Msun[w_remnants])
+
+    # sanity check (fails on small fraction, to check)
+    # w_deadstars = np.where(np.isinf(AgeAtNextDeath) & (InitialSoloMass > 0))
+    # assert np.count_nonzero(remnant_type >= 0) == len(w_deadstars[0])
+
+    if field.endswith("_mass_sevn"):
+        return remnant_mass
+
+    return remnant_type
+
+
+stellar_remnant_sevn.label = (
+    lambda sim, pt, f: "Remnant Type (2/3=WD, 4/5=NS, 6=BH)" if f.endswith("_type") else "Remnant Mass"
+)
+stellar_remnant_sevn.units = lambda sim, pt, f: "" if f.endswith("_type") else r"$\rm{M_{\rm sun}}$"
+stellar_remnant_sevn.limits = lambda sim, pt, f: [-1, 4] if f.endswith("_type") else [0, 100]
+stellar_remnant_sevn.log = False
+
+
 @snap_field(aliases=["l_ion", "ionizing_lum"])
 def q_h(sim, partType, field, args):
     """Ionizing luminosity (number of ionizing photons per second) per star."""

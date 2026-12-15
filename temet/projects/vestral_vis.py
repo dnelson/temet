@@ -32,7 +32,7 @@ def vis_single_galaxy(sP, conf=0, size=None, noSats=False):
         if sP.hInd > 30000:
             size = 1.0
         elif sP.hInd > 20000:
-            size = 2.0
+            size = 1.6
         else:
             size = 5.0
 
@@ -100,6 +100,7 @@ def vis_single_galaxy(sP, conf=0, size=None, noSats=False):
                 "labelHalo": False,
                 "labelZ": False,
                 "rotation": "edge-on",
+                "azimuth": -6 if "h23908_L15" in sP.simName else None,  # h23908_L15_ST15 specific
             }
         )
         # panels.append( {'partType':'dm', 'partField':gas_field, 'nPixels':nPixels_e, 'valMinMax':dm_mm,
@@ -114,6 +115,7 @@ def vis_single_galaxy(sP, conf=0, size=None, noSats=False):
                 "labelHalo": False,
                 "labelZ": False,
                 "rotation": "edge-on",
+                "azimuth": -6 if "h23908_L15" in sP.simName else None,  # h23908_L15_ST15 specific
             }
         )
 
@@ -390,6 +392,24 @@ def vis_gallery_galaxy(sims, conf=0):
         autoLimits = [0, 99]
         size_loc = 0.02 if sims[0].haloInd == 0 else 0.01  # zoom inset panel
 
+    if conf in [11, 12]:
+        partType = "gas"
+        partField = "Z_solar"
+        valMinMax = [-4.0, -1.0]
+        ctName = "terrain"
+        rVirFracs = [1.0, 3.0]
+        fracsType = "rVirial"
+        sizeType = "rVirial"
+        size_loc = 10.0
+        labelHalo = False
+        labelSim = False if conf == 11 else True
+        labelZ = False if conf == 12 else True
+        rotation = "edge-on"
+        plotBHs = False
+
+        # do not show low-res gas
+        ptRestrictions = {"highres_massfrac": ["gt", 0.7]}
+
     panels = []
 
     for sim in sims:
@@ -408,7 +428,7 @@ def vis_gallery_galaxy(sims, conf=0):
     class plotConfig:
         plotStyle = "edged"
         rasterPx = 1000 if conf != 7 else 2000
-        colorbars = True if conf in [0, 1, 7] else False
+        colorbars = True if conf in [0, 1, 7, 11, 12] else False
         colorbarOverlay = True if conf in [7] else False
         fontsize = 32
         saveFilename = "gallery_galaxy_conf%d_%d.pdf" % (conf, sims[0].haloInd)
@@ -416,6 +436,10 @@ def vis_gallery_galaxy(sims, conf=0):
     if len(sims) == 12:
         plotConfig.nCols = 3  # 3x4 tall layout for paper
         plotConfig.nRows = 4
+    if conf == 11:
+        plotConfig.nCols = 4  # 4x1 row layout for paper
+        plotConfig.nRows = 1
+        plotConfig.rasterPx = 600
 
     renderSingleHalo(panels, plotConfig, locals(), skipExisting=False)
 

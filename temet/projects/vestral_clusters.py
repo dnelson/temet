@@ -1,7 +1,7 @@
 """
 VESTRAL: stellar clusters paper.
 
-https://arxiv.org/abs/xxxx.xxxxx
+https://arxiv.org/abs/2612.19245
 """
 
 from os import makedirs, path
@@ -80,6 +80,8 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
     # load
     remnant_type = []
     remnant_mass = []
+    remnant_type_sevn = []
+    remnant_mass_sevn = []
     remnant_Z = []
 
     for sim in sims:
@@ -94,13 +96,25 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
         remnant_mass = np.hstack((remnant_mass, loc_mass))
         remnant_Z = np.hstack((remnant_Z, loc_Z))
 
+        loc_type_sevn = sim.stars("remnant_type_sevn", haloID=haloID)
+        loc_mass_sevn = sim.stars("remnant_mass_sevn", haloID=haloID)
+        remnant_type_sevn = np.hstack((remnant_type_sevn, loc_type_sevn))
+        remnant_mass_sevn = np.hstack((remnant_mass_sevn, loc_mass_sevn))
+
     # type_names = {0: "none", 1: "white dwarf", 2: "neutron star", 3: "black hole"}
     type_names = {1: "white dwarf", 2: "neutron star", 3: "black hole"}
+    type_names_sevn = {"BH (SEVN)": [6], "NS (SEVN)": [4, 5]}  # "white dwarf": [2,3]
 
     # config
-    x_split = 2.0  # where x-axis is split
-    xmin = 0.5
+    x_split = 3.0  # 2.0, where x-axis is split
+    xmin = 0.4  # 0.5
     xmax = 100
+
+    # clip SEVN NS masses at x_split
+    w = np.where(np.isin(remnant_type_sevn, type_names_sevn["NS (SEVN)"]))[0]
+    w_BH = np.where(np.isin(remnant_type_sevn, type_names_sevn["BH (SEVN)"]))[0]
+    remnant_mass_sevn[w] = np.clip(remnant_mass_sevn[w], None, x_split - 0.05)
+    remnant_mass_sevn[w_BH] = np.clip(remnant_mass_sevn[w_BH], x_split, None)
 
     assert np.nanmax(remnant_mass) < xmax, "Need to increase xmax to show all remnants (BHs)."
 
@@ -110,13 +124,13 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
     ax.set_yscale("log")
 
     # double x-axis: left and right sides of the plot have different ranges (and could be log/linear)
-    ax.set_xlim([xmin, x_split])  # to show WDs and NSs
+    ax.set_xlim([xmin, x_split + 0.05])  # to show WDs and NSs
     ax.set_xscale("linear")
     ax.spines["right"].set_visible(False)
 
     divider = make_axes_locatable(ax)
     ax2 = divider.append_axes("right", size=5.8, pad=0, sharey=ax)
-    ax2.set_xlim([x_split, xmax])  # to show BHs
+    ax2.set_xlim([x_split - 0.3, xmax])  # to show BHs
     ax2.set_xscale("linear")
 
     ax.set_xlabel(" ")
@@ -132,6 +146,8 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
     h_max = 0.0
 
     for type_num, type_name in type_names.items():
+        color = ax._get_lines.get_next_color()
+
         w = np.where(remnant_type == type_num)[0]
         n_frac = len(w) / len(remnant_type) * 100
         m_frac = remnant_mass[w].sum() / np.nansum(remnant_mass) * 100
@@ -140,33 +156,56 @@ def stellar_remnants(sims, haloID=0, sizefac=0.8):
         # right panel (for BHs)
         nbins = int((xmax - x_split) / 2.0)
         h = np.histogram(remnant_mass[w], bins=nbins, range=[0, xmax])  # [0.5, 2.0] to show WDs and NSs
-        ax2.stairs(*h, fill=True, label=label)
+        ax2.stairs(*h, fill=True, color=color, lw=2, alpha=1.0, label=label)
 
         h_max = np.max([h_max, h[0].max()])
-
-        # print(type_name, len(w), remnant_mass[w].min(), remnant_mass[w].max())
 
         # left panel (for WDs and NSs)
-        nbins = int((x_split - xmin) / 0.1)
+        nbins = int((x_split - xmin) / 0.2)
         h = np.histogram(remnant_mass[w], bins=nbins, range=[xmin, x_split])
-        ax.stairs(*h, fill=True)
+        ax.stairs(*h, fill=True, color=color, lw=2, alpha=1.0)
 
         h_max = np.max([h_max, h[0].max()])
 
+    # add SEVN result
+    for type_name, type_nums in type_names_sevn.items():
+        color = ax._get_lines.get_next_color()
+
+        w = np.where(np.isin(remnant_type_sevn, type_nums))[0]
+        n_frac = len(w) / len(remnant_type_sevn) * 100
+        m_frac = remnant_mass_sevn[w].sum() / np.nansum(remnant_mass_sevn) * 100
+        label = f"{type_name} (N = {n_frac:.1f}%, mass = {m_frac:.1f}%)"
+
+        # right panel (for BHs)
+        nbins = int((xmax - x_split) / 2.0)
+        h = np.histogram(remnant_mass_sevn[w], bins=nbins, range=[x_split, xmax])  # [0.5, 2.0] to show WDs and NSs
+
+        ax2.stairs(*h, fill=True, facecolor=(color, 0.6), edgecolor=color, label=label, lw=3)
+
+        h_max = np.max([h_max, h[0].max()])
+
+        # left panel (for WDs and NSs)
+        if "NS" in type_name:
+            nbins = int((x_split - xmin) / 0.2)
+            h = np.histogram(remnant_mass_sevn[w], bins=nbins, range=[xmin, x_split])
+            ax.stairs(*h, fill=True, facecolor=(color, 0.6), edgecolor=color, label=label, lw=3)
+
+            h_max = np.max([h_max, h[0].max()])
+
     # fix ylim
-    ylim = [2, h_max * 1.2]
+    ylim = [2, h_max * 3.0]
     ax.set_ylim(ylim)
     ax2.set_ylim(ylim)
 
     # finish plot
-    ax2.plot([x_split, x_split], ax.get_ylim(), ":", color="black", alpha=0.3, zorder=1)
+    ax.plot([x_split + 0.025, x_split + 0.025], ax.get_ylim(), ":", color="black", alpha=0.3, zorder=1)
 
-    ax2.legend(loc="best")
+    ax2.legend(loc="upper right")
 
     if len(sims) == 1:
-        saveFilename = "stellar_remnants_{sim.simName}_{sim.snap}.pdf"
+        saveFilename = f"stellar_remnants_{sim.simName}_{sim.snap}.pdf"
     else:
-        saveFilename = "stellar_remnants_n%d.pdf" % (len(sims))
+        saveFilename = f"stellar_remnants_n{len(sims)}.pdf"
     fig.savefig(saveFilename)
     plt.close(fig)
 
@@ -1794,22 +1833,32 @@ def stellar_remnant_postprocessing_catalog(sim):
         saveFilename = f"{savePath}/StellarRemnants_{snap:03d}.hdf5"
 
         print(saveFilename)
-        if path.exists(saveFilename):
-            print(" skip")
-            continue
+        # if path.exists(saveFilename):
+        #    print(" skip")
+        #    continue
 
         if sim.numPart.stars == 0:
             continue
 
         loc_type = sim.stars("remnant_type")
         loc_mass = sim.stars("remnant_mass")
+        loc_type_sevn = sim.stars("remnant_type_sevn")
+        loc_mass_sevn = sim.stars("remnant_mass_sevn")
 
-        with h5py.File(saveFilename, "w") as f:
-            f["RemnantType"] = loc_type
-            f["RemnantMass"] = loc_mass
+        with h5py.File(saveFilename, "r+") as f:
+            if "RemnantType" not in f:
+                f["RemnantType"] = loc_type
+                f["RemnantMass"] = loc_mass
+            if "RemnantTypeSEVN" not in f:
+                f["RemnantTypeSEVN"] = loc_type_sevn
+                f["RemnantMassSEVN"] = loc_mass_sevn
             desc = "Stellar remnant type (-1=still star or non-solo particle; 0=none, 1=WD, 2=NS, 3=BH)"
             f["RemnantType"].attrs["description"] = desc
             f["RemnantMass"].attrs["description"] = "Stellar remnant mass in Msun (0 if not a remnant)"
+            sevn_desc = "Stellar remnant type from SEVN"
+            sevn_desc += " (-1=still star or non-solo; 0=no remnant, 2/3=white dwarf, 4/5=neutron star, 6=black hole)"
+            f["RemnantTypeSEVN"].attrs["description"] = sevn_desc
+            f["RemnantMassSEVN"].attrs["description"] = "Stellar remnant mass from SEVN in Msun (0 if not a remnant)"
 
 
 # -------------------------------------------------------------------------------------------------
@@ -1848,7 +1897,7 @@ def paperPlots(a=False):
     sims.append(simParams("structures", hInd=311384, res=16, variant="ST15", redshift=5.5))
     sims.append(simParams("structures", hInd=446076, res=16, variant="ST15", redshift=5.5))
     sims.append(simParams("structures", hInd=539722, res=16, variant="ST15", redshift=5.5))
-    # sims.append(simParams("structures", hInd=844537, res=16, variant="ST15", redshift=5.5)) # no clusters
+    ## sims.append(simParams("structures", hInd=844537, res=16, variant="ST15", redshift=5.5)) # no clusters
 
     # info only: check existence of high-mass clusters
     if 0:
@@ -1866,9 +1915,7 @@ def paperPlots(a=False):
 
     # fig 1: single large galaxy image
     if 0:
-        # sim = simParams("structures", hInd=23908, res=14, variant="ST15", redshift=5.5, haloInd=0)  # original
-        sim = simParams("structures", hInd=15581, res=15, variant="ST15", redshift=6.1, haloInd=0)
-        # sim = simParams("structures", hInd=219612, res=16, variant="ST15", redshift=5.5, haloInd=0)  # 6.1
+        sim = simParams("structures", hInd=23908, res=15, variant="ST15", redshift=5.5, haloInd=0)
         vis_single_galaxy(sim)
 
     # fig 2: clusters: mass function

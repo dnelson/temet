@@ -898,7 +898,7 @@ class simParams:
             assert hInd is not None
             # assert self.variant in ['DM','SN','SNU1','SNU2','SNPIPE','TNG','ST','ST2'] # too many
 
-            self.validResLevels = [13, 14, 15, 16]
+            self.validResLevels = [13, 14, 15, 16, 17]
             self.groupOrdered = True
             self.numSnaps = 398
 

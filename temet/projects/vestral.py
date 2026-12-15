@@ -1,7 +1,7 @@
 """
 VESTRAL: exploratory plots / intro paper.
 
-https://arxiv.org/abs/xxxx.xxxxx
+https://arxiv.org/abs/2612.06398
 """
 
 from os.path import isfile
@@ -2570,6 +2570,27 @@ def paperPlots(a=False):
         for conf in [8, 9, 10]:
             vis_gallery_galaxy([sim_a], conf=conf)
             vis_gallery_galaxy([sim_b], conf=conf)
+
+    # Kapahtia+ paper (Figs 1, 2)
+    if 0:
+        redshifts = [14.0, 13.0, 8.5, 5.5]
+        sims = [simParams("structures", hInd=311384, res=16, variant="ST15", redshift=z, haloInd=0) for z in redshifts]
+        vis_gallery_galaxy(sims, conf=11)
+
+    if 0:
+        sims = []
+        v = "ST15"
+        z = 5.5
+        sims.append(simParams("structures", hInd=15581, res=15, variant=v, redshift=z, haloInd=0))
+        sims.append(simParams("structures", hInd=23908, res=15, variant=v, redshift=z, haloInd=0))
+        sims.append(simParams("structures", hInd=31619, res=15, variant=v, redshift=z, haloInd=0))
+        # sims.append(simParams("structures", hInd=31619, res=15, variant=v, redshift=z, haloInd=1))
+        sims.append(simParams("structures", hInd=73172, res=15, variant=v, redshift=z, haloInd=0))
+        sims.append(simParams("structures", hInd=219612, res=16, variant=v, redshift=z, haloInd=0))
+        sims.append(simParams("structures", hInd=311384, res=16, variant=v, redshift=z, haloInd=0))
+        sims.append(simParams("structures", hInd=446076, res=16, variant=v, redshift=z, haloInd=0))
+        sims.append(simParams("structures", hInd=539722, res=16, variant=v, redshift=z, haloInd=0))
+        vis_gallery_galaxy(sims, conf=12)
 
 
 def makeMovies():
